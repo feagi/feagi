@@ -2294,6 +2294,23 @@ class BrainOutput:
             if u == unit and (group is None or g == int(group))
         }
 
+    def newest_frame_motor_keys(
+        self, unit: str, group: Optional[int] = None
+    ) -> set:
+        """
+        Return ``(group, channel, mode)`` keys present in the NEWEST frame of the
+        last :meth:`drain_motor_frames` call, for one unit type. Empty when that
+        call drained no frame. :meth:`read_decoded_motor_values` holds the union
+        of all drained frames; this tells a caller which channels the newest
+        frame still carried (a channel absent here went silent).
+        """
+        keys = getattr(self, "_newest_frame_motor_keys", set())
+        return {
+            (g, ch, mode)
+            for (u, g, ch, mode) in keys
+            if u == unit and (group is None or g == int(group))
+        }
+
     def drain_motor_frames(
         self,
         max_frames: int = 1000,
@@ -2319,6 +2336,7 @@ class BrainOutput:
         """
         frames = 0
         last_frame: Optional[bytes] = None
+        newest_keys: set = set()
         merged: Dict[Tuple[str, int, int, str], float] = {}
         merged_misc: Dict[Tuple[int, int], Any] = {}
         for _ in range(max(1, int(max_frames))):
@@ -2328,6 +2346,7 @@ class BrainOutput:
                 break
             frames += 1
             last_frame = frame
+            newest_keys = set(self._decoded_motor_values.keys())
             if on_frame is not None:
                 on_frame(bytes(frame))
             for key, value in self._decoded_motor_values.items():
@@ -2344,6 +2363,7 @@ class BrainOutput:
                     )
                 else:
                     merged_misc[key] = volume
+        self._newest_frame_motor_keys = newest_keys
         if frames:
             self._last_motor_frame = last_frame
             self._decoded_motor_values = merged
