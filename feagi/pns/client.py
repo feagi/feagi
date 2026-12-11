@@ -409,9 +409,15 @@ class FeagiAgentClient:
         sensory_socket_immediate: Optional[bool] = None,
         feagi_api_port: Optional[int] = None,
         feagi_http_timeout_s: Optional[float] = None,
+        agent_uuid: Optional[str] = None,
     ):
         """
         Configure the agent
+
+        ``agent_uuid`` is the permanent UUIDv7 of this agent (ValueError otherwise). With it the
+        agent also declares the ``io_index_assignment`` feature: FEAGI assigns its IO unit
+        indexes and ``negotiate_io_assignments`` applies them. Without it the agent registers
+        as a legacy agent, exactly as before.
         
         Args:
             feagi_host: FEAGI hostname or IP address.
@@ -498,6 +504,16 @@ class FeagiAgentClient:
         )
 
         self._config.with_auth_token_base64(auth_token_b64)
+        self._io_index_assignment = False
+        if agent_uuid:
+            if not hasattr(self._config, "with_agent_uuid"):
+                raise RuntimeError(
+                    "PyAgentConfig from feagi_rust_py_libs does not have "
+                    "with_agent_uuid. Rebuild feagi-rust-py-libs from source."
+                )
+            self.agent_uuid = self._config.with_agent_uuid(agent_uuid)
+            self._config.with_io_index_assignment(True)
+            self._io_index_assignment = True
 
         if any(
             value is not None
@@ -1191,6 +1207,62 @@ class FeagiAgentClient:
             and self._client is not None
             and self._client.is_registered()
         )
+
+    def negotiate_io_assignments(
+        self,
+        connector: Any,
+        *,
+        timeout_s: float = 10.0,
+        poll_interval_s: float = 0.05,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Apply the IO unit indexes FEAGI assigned to this agent.
+
+        Call after ``send_device_configuration`` and again after every ``reconnect`` (a
+        reconnect clears them). Polls ``get_io_assignments``, applies them to ``connector`` (a
+        ``ConnectorAgent``) and acknowledges them; FEAGI drops this session's data until then.
+
+        Returns the parsed assignments (``{"assignments": [...], "notices": [...], ...}``), or
+        ``None`` for a legacy agent (no ``agent_uuid`` given to ``configure``).
+
+        Raises:
+            RuntimeError: FEAGI refused the configuration, or no assignments arrived in time.
+        """
+        if not getattr(self, "_io_index_assignment", False):
+            return None
+        if not self._connected or self._client is None:
+            raise RuntimeError("Agent not connected. Call connect() first.")
+        deadline = time.monotonic() + timeout_s
+        while True:
+            raw = self._client.get_io_assignments()
+            if raw is not None:
+                break
+            refusal = self._client.get_configuration_refusal()
+            if refusal is not None:
+                raise RuntimeError(f"FEAGI refused the device configuration: {refusal}")
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"No IO index assignments from FEAGI within {timeout_s} s."
+                )
+            time.sleep(poll_interval_s)
+        connector.apply_io_index_assignments(raw)
+        self._client.acknowledge_io_assignments()
+        parsed = json.loads(raw)
+        logger.info(
+            "[IO] Applied %d FEAGI-assigned IO indexes for agent %s (notices=%s)",
+            len(parsed.get("assignments", [])),
+            getattr(self, "agent_uuid", None),
+            parsed.get("notices", []),
+        )
+        for item in parsed.get("assignments", []):
+            logger.info(
+                "[IO]   %s %s local=%s -> assigned=%s",
+                item.get("direction"),
+                item.get("unit"),
+                item.get("local_index"),
+                item.get("assigned_index"),
+            )
+        return parsed
 
     def reconnect(self, reason: Optional[str] = None) -> None:
         """

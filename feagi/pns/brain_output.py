@@ -102,6 +102,7 @@ class BrainOutput:
         
         # Configuration
         self._agent_id = None
+        self._agent_uuid: Optional[str] = None
         # @safety: No implicit defaults. Commercial deployments must be explicitly configured.
         self._feagi_host: Optional[str] = None
         self._feagi_registration_port: Optional[int] = None
@@ -987,9 +988,14 @@ class BrainOutput:
         auth_token_b64: Optional[str] = None,
         vision_unit: Optional[tuple[str, int, int, int, str, int]] = None,
         vision_units: Optional[list[tuple[str, int, int, int, str, int]]] = None,
+        agent_uuid: Optional[str] = None,
     ):
         """
         Configure connection to FEAGI.
+
+        ``agent_uuid`` (UUIDv7, optional) makes this a UUID agent: FEAGI assigns its IO unit
+        indexes and they are applied after every device configuration and reconnect. Without
+        it the agent stays legacy.
         
         Args:
             agent_id: Base64-encoded AgentDescriptor (required for registration)
@@ -1031,6 +1037,7 @@ class BrainOutput:
         self._feagi_api_port = feagi_api_port
         self._feagi_http_timeout_s = feagi_http_timeout_s
         self._auth_token_b64 = auth_token_b64
+        self._agent_uuid = agent_uuid or None
         self._vision_unit = vision_unit
         self._vision_units = list(vision_units or [])
         if vision_unit is not None:
@@ -1223,6 +1230,8 @@ class BrainOutput:
                 vision_unit=None,
                 vision_units=self._vision_units,
             )
+            if self._agent_uuid:
+                configure_kwargs["agent_uuid"] = self._agent_uuid
             if motor_units_payload is not None:
                 configure_kwargs["motor_units"] = motor_units_payload
             client.configure(**configure_kwargs)
@@ -1265,6 +1274,7 @@ class BrainOutput:
                     logger.info(
                         "[CFG] Sent and verified device_registrations via ZMQ"
                     )
+                    self._negotiate_io_assignments()
         else:
             raise NotImplementedError(f"Transport type '{self._transport_type}' not yet implemented")
 
@@ -1322,6 +1332,14 @@ class BrainOutput:
         logger.info("[RECONNECT] Rebuilding FEAGI session (reason=%s)", reason)
         self._client.reconnect(reason)
         self._connected = True
+        # A reconnect clears the assignments; FEAGI sends them again for the replayed config.
+        self._negotiate_io_assignments()
+
+    def _negotiate_io_assignments(self) -> None:
+        """Apply FEAGI's IO index assignments (UUID agents only; legacy agents do nothing)."""
+        if not self._agent_uuid or self._client is None or self._cache is None:
+            return
+        self._client.negotiate_io_assignments(self._cache)
 
     def register_sensor_units(
         self,
@@ -2642,6 +2660,7 @@ class BrainOutput:
             json.dumps(device_regs, sort_keys=True),
             expected_cortical_ids=sorted(set(expected_cortical_ids)) or None,
         )
+        self._negotiate_io_assignments()
 
     def _resolve_sensor_vision_write_method(self, group: int):
         """Return the cache write callable for a previously registered vision group."""
