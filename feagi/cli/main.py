@@ -515,6 +515,22 @@ def _read_service_startup(config: dict | None) -> float | None:
         return None
 
 
+def _ended_early(engine, manager) -> bool:
+    """Whether FEAGI has ended already. If so, prints why and forgets its PID."""
+    # poll() first. On macOS and Linux an ended child keeps its PID until its
+    # parent asks for the exit code, so is_running() would find it "alive"
+    engine.process.poll()
+    if manager.is_running():
+        return False
+    print("FEAGI ended right after it was started.", file=sys.stderr)
+    reason = engine.get_error_logs(lines=20).strip()
+    if reason:
+        print(reason, file=sys.stderr)
+    print(f"Its logs: {engine.log_path}", file=sys.stderr)
+    manager._cleanup_pid_file()
+    return True
+
+
 def _handle_restart_command(args: argparse.Namespace) -> int:
     """Handle FEAGI restart command."""
     if args.connectome:
@@ -567,13 +583,7 @@ def _handle_restart_command(args: argparse.Namespace) -> int:
     # Verify process is still running
     import time
     time.sleep(service_startup_seconds)
-    if not manager.is_running():
-        print(
-            "FEAGI process died immediately after start. "
-            "Check logs for errors.",
-            file=sys.stderr
-        )
-        manager._cleanup_pid_file()
+    if _ended_early(engine, manager):
         return 1
     
     print(f"FEAGI restarted successfully (PID: {pid})")
@@ -641,13 +651,7 @@ def _handle_start_command(args: argparse.Namespace) -> int:
     # Verify process is still running after a brief delay
     import time
     time.sleep(service_startup_seconds)
-    if not manager.is_running():
-        print(
-            "FEAGI process died immediately after start. "
-            "Check logs for errors.",
-            file=sys.stderr
-        )
-        manager._cleanup_pid_file()
+    if _ended_early(engine, manager):
         return 1
     
     print(f"FEAGI started successfully (PID: {pid})")
