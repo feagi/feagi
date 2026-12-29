@@ -528,6 +528,10 @@ class FeagiEngine:
         """
         return self._last_lines(self.log_path, lines)
 
+    def get_error_logs(self, lines: int = 50) -> str:
+        """The last lines FEAGI wrote to its error log, "" if there are none."""
+        return self._last_lines(self.error_log_path, lines)
+
     @staticmethod
     def _last_lines(path: Optional[Path], lines: int) -> str:
         if path is None:
