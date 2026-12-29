@@ -15,7 +15,7 @@ Required packages:
 - `pytest` - Test framework
 - `opencv-python` - Video frame reading
 - `requests` - FEAGI REST API checks
-- `feagi_rust_py_libs` - High-performance encoding (optional but recommended)
+- `feagi_python_ffi` - High-performance encoding (optional but recommended)
 
 ### 2. Start FEAGI
 
@@ -88,7 +88,7 @@ pytest tests/integration/ -v --cov=feagi --cov-report=html
 **Requirements:**
 - FEAGI running on `localhost:8000`
 - Video file at `examples/vt_all.mov`
-- `feagi_rust_py_libs` installed
+- `feagi_python_ffi` installed
 
 **Expected Output:**
 ```
@@ -170,13 +170,13 @@ pytest tests/integration/ -v
 2. Or update `video_path` fixture in test
 3. Or use any `.mov`/`.mp4` file for testing
 
-### "feagi_rust_py_libs not found"
+### "feagi_python_ffi not found"
 
 **Problem:** Rust SDK not installed
 
 **Solution:**
 ```bash
-pip install feagi_rust_py_libs
+pip install feagi_python_ffi
 ```
 
 Or build from source if needed.
@@ -279,7 +279,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -e ".[test]"
-          pip install feagi_rust_py_libs
+          pip install feagi_python_ffi
       
       - name: Run integration tests
         run: pytest tests/integration/ -v

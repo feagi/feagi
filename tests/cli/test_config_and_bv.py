@@ -16,48 +16,35 @@ import toml
 
 from feagi.cli.bv import (
     BrainVisualizerLaunchError,
+    _build_bv_env,
     _extract_network_settings,
     _load_feagi_config,
     _resolve_bv_binary,
 )
-from feagi.config import ensure_default_config, generate_default_config
+from feagi.config import ensure_default_config, generate_default_config, network_settings
 
 
 class TestConfigGeneration:
     """Test default config generation."""
 
     def test_default_config_uses_localhost(self, tmp_path):
-        """Verify default config uses 127.0.0.1 for API and websocket."""
+        """The default configuration stays on this computer."""
         config_path = generate_default_config(tmp_path / "test_config.toml", force=True)
-        
         config = toml.load(config_path)
-        
-        # API should use 127.0.0.1
-        assert config["api"]["host"] == "127.0.0.1", (
-            "Default API host should be 127.0.0.1 for security (no firewall prompts)"
-        )
-        
-        # WebSocket should use 127.0.0.1
-        assert config["websocket"]["host"] == "127.0.0.1", (
-            "Default WebSocket host should be 127.0.0.1 for security (no firewall prompts)"
-        )
+
+        for section in ("api", "zenoh"):
+            assert config[section]["bind_host"] == "127.0.0.1"
+            assert config[section]["advertised_host"] == "127.0.0.1"
 
     def test_default_config_has_correct_structure(self, tmp_path):
-        """Verify default config has all required sections."""
+        """The default configuration has FEAGI's sections and none it ignores."""
         config_path = generate_default_config(tmp_path / "test_config.toml", force=True)
         config = toml.load(config_path)
-        
-        # Required sections
-        assert "api" in config, "Config must have [api] section"
-        assert "websocket" in config, "Config must have [websocket] section"
-        
-        # Required fields
-        assert "host" in config["api"], "API section must have host"
-        assert "port" in config["api"], "API section must have port"
-        assert "host" in config["websocket"], "WebSocket section must have host"
-        assert "visualization_port" in config["websocket"], (
-            "WebSocket section must have visualization_port"
-        )
+
+        assert set(config) == {
+            "api", "zenoh", "system", "timeouts", "recovery", "mujoco_control_server",
+        }
+        assert network_settings(config) == ("127.0.0.1", 8000, "127.0.0.1", 7446)
 
     def test_default_config_has_timeouts(self, tmp_path):
         """Verify default config includes startup timeout settings."""
@@ -71,109 +58,47 @@ class TestConfigGeneration:
         assert isinstance(config["timeouts"]["service_startup"], (int, float))
 
 
-class TestBVConfigReading:
-    """Test Brain Visualizer config reading."""
+class TestNetworkSettings:
+    """Where FEAGI is reached, from its configuration."""
 
-    def test_bv_reads_config_directly(self, tmp_path):
-        """Verify BV reads config values directly without hardcoded conversions."""
-        # Create a test config with 127.0.0.1
+    def test_new_file(self, tmp_path):
         config_path = tmp_path / "test_config.toml"
-        config_content = """[api]
-host = "127.0.0.1"
-port = 8000
-
-[websocket]
-host = "127.0.0.1"
-visualization_port = 9050
-"""
-        config_path.write_text(config_content)
-        
-        config = _load_feagi_config(config_path)
-        api_host, api_port, ws_host, ws_port = _extract_network_settings(config)
-        
-        # Should read exactly what's in config
-        assert api_host == "127.0.0.1", "Should read 127.0.0.1 directly from config"
-        assert ws_host == "127.0.0.1", "Should read 127.0.0.1 directly from config"
-        assert api_port == 8000
-        assert ws_port == 9050
-
-    def test_bv_reads_custom_host(self, tmp_path):
-        """Verify BV can read custom host addresses from config."""
-        # Create a test config with custom host (for network deployments)
-        config_path = tmp_path / "test_config.toml"
-        config_content = """[api]
-host = "192.168.1.100"
-port = 8000
-
-[websocket]
-host = "192.168.1.100"
-visualization_port = 9050
-"""
-        config_path.write_text(config_content)
-        
-        config = _load_feagi_config(config_path)
-        api_host, api_port, ws_host, ws_port = _extract_network_settings(config)
-        
-        # Should read custom host directly
-        assert api_host == "192.168.1.100", "Should read custom host from config"
-        assert ws_host == "192.168.1.100", "Should read custom host from config"
-
-    def test_bv_no_hardcoded_conversions(self, tmp_path):
-        """Verify BV does NOT convert 0.0.0.0 to 127.0.0.1 (config is source of truth)."""
-        # Create a test config with 0.0.0.0 (old config format)
-        config_path = tmp_path / "test_config.toml"
-        config_content = """[api]
-host = "0.0.0.0"
-port = 8000
-
-[websocket]
-host = "0.0.0.0"
-visualization_port = 9050
-"""
-        config_path.write_text(config_content)
-        
-        config = _load_feagi_config(config_path)
-        api_host, api_port, ws_host, ws_port = _extract_network_settings(config)
-        
-        # Should read 0.0.0.0 as-is (no conversion)
-        # This tests that config is source of truth, even if value is suboptimal
-        assert api_host == "0.0.0.0", (
-            "Should read 0.0.0.0 as-is from config (no hardcoded conversion)"
-        )
-        assert ws_host == "0.0.0.0", (
-            "Should read 0.0.0.0 as-is from config (no hardcoded conversion)"
+        config_path.write_text(
+            '[api]\nbind_host = "0.0.0.0"\nadvertised_host = "192.168.1.20"\nport = 9000\n'
+            '[zenoh]\nbind_host = "0.0.0.0"\nadvertised_host = "192.168.1.21"\nport = 9001\n'
         )
 
-    def test_bv_requires_api_and_websocket_sections(self, tmp_path):
-        """Verify BV raises error if required sections are missing."""
-        # Config missing websocket section
-        config_path = tmp_path / "test_config.toml"
-        config_content = """[api]
-host = "127.0.0.1"
-port = 8000
-"""
-        config_path.write_text(config_content)
-        
-        config = _load_feagi_config(config_path)
-        
-        with pytest.raises(Exception):  # Should raise BrainVisualizerLaunchError
-            _extract_network_settings(config)
+        assert _extract_network_settings(_load_feagi_config(config_path)) == (
+            "192.168.1.20", 9000, "192.168.1.21", 9001,
+        )
 
-    def test_bv_requires_host_fields(self, tmp_path):
-        """Verify BV raises error if host fields are missing."""
-        config_path = tmp_path / "test_config.toml"
-        config_content = """[api]
-port = 8000
+    def test_old_file(self):
+        config = {
+            "api": {"host": "192.168.1.100", "port": "9000"},
+            "websocket": {"host": "10.0.0.1", "visualization_port": 9050},
+        }
 
-[websocket]
-visualization_port = 9050
-"""
-        config_path.write_text(config_content)
-        
-        config = _load_feagi_config(config_path)
-        
-        with pytest.raises(Exception):  # Should raise BrainVisualizerLaunchError
-            _extract_network_settings(config)
+        assert _extract_network_settings(config) == ("127.0.0.1", 9000, "127.0.0.1", 7446)
+
+    def test_empty_file(self):
+        assert _extract_network_settings({}) == ("127.0.0.1", 8000, "127.0.0.1", 7446)
+
+    def test_the_address_for_listening_is_reached_on_this_computer(self):
+        config = {"api": {"advertised_host": "0.0.0.0"}, "zenoh": {"advertised_host": "0.0.0.0"}}
+
+        assert _extract_network_settings(config) == ("127.0.0.1", 8000, "127.0.0.1", 7446)
+
+    @pytest.mark.parametrize("section", ["api", "zenoh"])
+    def test_a_port_that_is_no_number_is_refused(self, section):
+        with pytest.raises(BrainVisualizerLaunchError, match="Config ports must be numeric values."):
+            _extract_network_settings({section: {"port": "eight"}})
+
+    def test_bv_gets_the_agent_address(self):
+        env = _build_bv_env("http://127.0.0.1:8000", "192.168.1.21", 9001)
+
+        assert env["FEAGI_API_URL"] == "http://127.0.0.1:8000"
+        assert env["FEAGI_ZENOH_ENDPOINT"] == "192.168.1.21:9001"
+        assert (env["FEAGI_WS_HOST"], env["FEAGI_WS_PORT"]) == ("192.168.1.21", "9001")
 
 
 class TestConfigConsistency:
@@ -189,22 +114,8 @@ class TestConfigConsistency:
         config = toml.load(example_config_path)
         
         # API should use 127.0.0.1 (for BV compatibility)
-        assert config["api"]["host"] == "127.0.0.1", (
+        assert config["api"]["bind_host"] == "127.0.0.1", (
             "Example config API host should be 127.0.0.1 for security"
-        )
-
-    def test_example_config_websocket_host(self):
-        """Verify example config uses 127.0.0.1 for WebSocket."""
-        example_config_path = Path(__file__).parent.parent.parent / "examples" / "feagi_configuration.toml"
-        
-        if not example_config_path.exists():
-            pytest.skip("Example config file not found")
-        
-        config = toml.load(example_config_path)
-        
-        # WebSocket should use 127.0.0.1 (for BV compatibility)
-        assert config["websocket"]["host"] == "127.0.0.1", (
-            "Example config WebSocket host should be 127.0.0.1 for security"
         )
 
 
@@ -221,7 +132,7 @@ class TestEnsureDefaultConfigMigration:
             parents=True, exist_ok=True
         )
 
-        with patch("feagi.config.get_feagi_paths", return_value=mock_paths):
+        with patch("feagi.paths.get_feagi_paths", return_value=mock_paths):
             result = ensure_default_config()
 
         assert result == config_path
@@ -240,7 +151,7 @@ class TestEnsureDefaultConfigMigration:
         mock_paths = MagicMock()
         mock_paths.get_default_config.return_value = config_path
 
-        with patch("feagi.config.get_feagi_paths", return_value=mock_paths):
+        with patch("feagi.paths.get_feagi_paths", return_value=mock_paths):
             result = ensure_default_config()
 
         assert result == config_path
@@ -256,7 +167,7 @@ class TestEnsureDefaultConfigMigration:
         mock_paths = MagicMock()
         mock_paths.get_default_config.return_value = config_path
 
-        with patch("feagi.config.get_feagi_paths", return_value=mock_paths):
+        with patch("feagi.paths.get_feagi_paths", return_value=mock_paths):
             result = ensure_default_config()
 
         assert result == config_path

@@ -16,7 +16,7 @@ Open issues and pull requests in the repository that owns the code.
 | --- | --- | --- |
 | [feagi/feagi](https://github.com/feagi/feagi) (this repo) | Python SDK, `feagi` CLI, agent and embodiment connectors, packaging | Python |
 | [feagi/feagi-core](https://github.com/feagi/feagi-core) | Neural engine: burst engine, genome, connectome, plasticity, API, Rust agent SDK | Rust |
-| [feagi/feagi-rust-py-libs](https://github.com/feagi/feagi-rust-py-libs) | Python bindings to the Rust core | Rust, Python |
+| [feagi/feagi-python-ffi](https://github.com/feagi/feagi-python-ffi) | Python bindings to the Rust core | Rust, Python |
 | [feagi/brain-visualizer](https://github.com/feagi/brain-visualizer) | 3D brain visualizer | Godot |
 | [feagi/feagi-mcp](https://github.com/feagi/feagi-mcp) | MCP server and `feagi` skill for AI assistants | Python |
 | [feagi/controllers](https://github.com/feagi/controllers) | Embodiment controllers for robots and simulators | Python |

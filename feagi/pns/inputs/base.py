@@ -32,6 +32,9 @@ class BaseInput(ABC):
                 cache.sensor_my_type_try_write(self.group_id, ...)
     """
     
+    #: True for inputs whose frames go through the image processor.
+    uses_image_processing = False
+
     def __init__(self, group_id: Optional[int] = None):
         """
         Initialize base input.
@@ -42,6 +45,12 @@ class BaseInput(ABC):
         self.group_id = group_id
         self._registered = False
     
+    def _unit_spec(self, group_id: int) -> Any:
+        """The sensor FEAGI is asked for, as a ``feagi.pns.session.UnitSpec``."""
+        from feagi.pns.session import not_supported
+
+        raise not_supported(type(self).__name__)
+
     @abstractmethod
     def _register_with_cache(self, cache: Any, group_id: int):
         """

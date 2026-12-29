@@ -15,8 +15,8 @@
 """
 Setup configuration for FEAGI.
 
-NOTE: Rust extensions have been moved to the feagi-rust-py-libs package.
-Install separately: pip install feagi-rust-py-libs
+NOTE: Rust extensions have been moved to the feagi-python-ffi package.
+Install separately: pip install feagi-python-ffi
 """
 
 from setuptools import setup

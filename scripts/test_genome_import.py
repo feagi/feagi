@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-Test that feagi.genome.validate_genome and feagi_rust_py_libs.genome work correctly.
+Test that feagi.genome.validate_genome and feagi_python_ffi.genome work correctly.
 Run from feagi-python-sdk: python scripts/test_genome_import.py
 """
 import json
 import sys
 
 
-def test_feagi_rust_py_libs_genome():
-    """Direct import from feagi_rust_py_libs.genome"""
-    from feagi_rust_py_libs.genome import validate_genome
+def test_feagi_python_ffi_genome():
+    """Direct import from feagi_python_ffi.genome"""
+    from feagi_python_ffi.genome import validate_genome
 
     genome = {
         "version": "2.0",
@@ -20,7 +20,7 @@ def test_feagi_rust_py_libs_genome():
     }
     result = validate_genome(json.dumps(genome))
     assert result.valid, result.errors
-    print("feagi_rust_py_libs.genome: OK")
+    print("feagi_python_ffi.genome: OK")
 
 
 def test_feagi_genome():
@@ -41,7 +41,7 @@ def test_feagi_genome():
 
 def main():
     try:
-        test_feagi_rust_py_libs_genome()
+        test_feagi_python_ffi_genome()
         test_feagi_genome()
         print("\nAll genome import tests passed.")
         return 0

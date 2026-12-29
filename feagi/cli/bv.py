@@ -17,6 +17,7 @@ import requests
 import toml
 
 from feagi.cli.bv_process import BVProcessManager
+from feagi.config import network_settings
 
 
 class BrainVisualizerLaunchError(RuntimeError):
@@ -38,38 +39,11 @@ def _load_feagi_config(config_path: Path) -> Dict[str, object]:
 def _extract_network_settings(
     config: Dict[str, object]
 ) -> Tuple[str, int, str, int]:
-    """Extract FEAGI API and WebSocket settings from config."""
-    api_config = config.get("api")
-    ws_config = config.get("websocket")
-
-    if not isinstance(api_config, dict) or not isinstance(ws_config, dict):
-        raise BrainVisualizerLaunchError(
-            "Missing required [api] or [websocket] sections in config."
-        )
-
-    api_host = api_config.get("host")
-    api_port = api_config.get("port")
-    ws_host = ws_config.get("host")
-    ws_port = ws_config.get("visualization_port")
-
-    if not api_host or not ws_host:
-        raise BrainVisualizerLaunchError(
-            "Config must define api.host and websocket.host."
-        )
-    if api_port is None or ws_port is None:
-        raise BrainVisualizerLaunchError(
-            "Config must define api.port and websocket.visualization_port."
-        )
-
+    """API host and port, and the host and port Brain Visualizer gets activity from."""
     try:
-        api_port_int = int(api_port)
-        ws_port_int = int(ws_port)
-    except (TypeError, ValueError) as exc:
-        raise BrainVisualizerLaunchError(
-            "Config ports must be numeric values."
-        ) from exc
-
-    return str(api_host), api_port_int, str(ws_host), ws_port_int
+        return network_settings(config)
+    except ValueError as exc:
+        raise BrainVisualizerLaunchError(str(exc)) from exc
 
 
 def _resolve_bv_binary() -> Tuple[Path, Path]:
@@ -226,15 +200,17 @@ def _resolve_bv_binary() -> Tuple[Path, Path]:
     return binary, working_dir
 
 
-def _build_bv_env(api_url: str, ws_host: str, ws_port: int) -> Dict[str, str]:
+def _build_bv_env(api_url: str, host: str, port: int) -> Dict[str, str]:
     """Build environment variables required by Brain Visualizer."""
     env = os.environ.copy()
     env.update(
         {
             "FEAGI_MODE": "remote",
             "FEAGI_API_URL": api_url,
-            "FEAGI_WS_HOST": ws_host,
-            "FEAGI_WS_PORT": str(ws_port),
+            "FEAGI_ZENOH_ENDPOINT": f"{host}:{port}",
+            # Brain Visualizer 3.0.0b1 takes these settings only if FEAGI_WS_HOST and FEAGI_WS_PORT are set too
+            "FEAGI_WS_HOST": host,
+            "FEAGI_WS_PORT": str(port),
         }
     )
     return env
@@ -281,7 +257,7 @@ def start_bv(config_path: str | None = None) -> int:
         config_path = str(ensure_default_config())
     
     config = _load_feagi_config(Path(config_path))
-    api_host, api_port, ws_host, ws_port = _extract_network_settings(config)
+    api_host, api_port, host, port = _extract_network_settings(config)
     api_url = f"http://{api_host}:{api_port}"
     
     # Check if FEAGI is running
@@ -296,7 +272,7 @@ def start_bv(config_path: str | None = None) -> int:
         )
     
     binary, working_dir = _resolve_bv_binary()
-    env = _build_bv_env(api_url, ws_host, ws_port)
+    env = _build_bv_env(api_url, host, port)
     
     # Use process manager for robust lifecycle management
     manager = BVProcessManager()
@@ -356,10 +332,10 @@ def restart_bv(config_path: str | None = None, timeout: float = 10.0) -> int:
         config_path = str(ensure_default_config())
     
     config = _load_feagi_config(Path(config_path))
-    api_host, api_port, ws_host, ws_port = _extract_network_settings(config)
+    api_host, api_port, host, port = _extract_network_settings(config)
     binary, working_dir = _resolve_bv_binary()
     api_url = f"http://{api_host}:{api_port}"
-    env = _build_bv_env(api_url, ws_host, ws_port)
+    env = _build_bv_env(api_url, host, port)
     
     manager = BVProcessManager()
     return manager.restart(binary, working_dir, env, stop_timeout=timeout)

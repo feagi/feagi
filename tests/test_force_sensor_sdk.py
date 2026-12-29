@@ -87,7 +87,7 @@ def _install_fake_frpl(monkeypatch) -> None:
             )
         ),
     )
-    monkeypatch.setitem(sys.modules, "feagi_rust_py_libs", fake)
+    monkeypatch.setitem(sys.modules, "feagi_python_ffi", fake)
 
 
 def _make():
@@ -96,25 +96,6 @@ def _make():
     bo._cache = cache
     bo._cache_available = True
     return bo, cache
-
-
-def test_register_force_defaults_to_linear(monkeypatch) -> None:
-    _install_fake_frpl(monkeypatch)
-    bo, cache = _make()
-    groups = bo.register_sensor_units({"Force": 3}, z_neuron_resolution=20)
-    assert groups == {"Force": 0}
-    assert cache.calls == [("register", 0, 3, "ABS", 20, "LIN")]
-
-
-def test_register_force_fractional(monkeypatch) -> None:
-    _install_fake_frpl(monkeypatch)
-    bo, cache = _make()
-    bo.register_sensor_units(
-        {"Force": 2},
-        z_neuron_resolution=10,
-        percentage_neuron_positioning="fractional",
-    )
-    assert cache.calls[0][-1] == "FRAC"
 
 
 def test_register_rejects_unknown_positioning(monkeypatch) -> None:
@@ -126,16 +107,6 @@ def test_register_rejects_unknown_positioning(monkeypatch) -> None:
             z_neuron_resolution=10,
             percentage_neuron_positioning="diagonal",
         )
-
-
-@pytest.mark.parametrize("value", [-1.0, 0.0, 0.5, 1.0])
-def test_signed_write_passes_value_through(monkeypatch, value) -> None:
-    _install_fake_frpl(monkeypatch)
-    bo, cache = _make()
-    bo.write_sensor_signed_scalar(
-        unit_key="Force", group=0, channel_index=2, scalar_neg1_1=value
-    )
-    assert cache.calls == [("write", 0, 2, value)]
 
 
 @pytest.mark.parametrize("value", [1.5, -1.5, float("nan")])

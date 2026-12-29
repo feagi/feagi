@@ -6,7 +6,7 @@ Handles default configuration generation and management for FEAGI SDK.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 import logging
 import math
 
@@ -17,8 +17,10 @@ logger = logging.getLogger("feagi.config")
 # Defaults for required sections when migrating existing configs (add-only, no overwrite).
 # When a section already exists in the user's config, only missing keys inside it are
 # added; existing keys are never overwritten.
+DEFAULT_SERVICE_STARTUP_S = 3.0
+
 REQUIRED_CONFIG_DEFAULTS: dict[str, Any] = {
-    "timeouts": {"service_startup": 3.0},
+    "timeouts": {"service_startup": DEFAULT_SERVICE_STARTUP_S},
     "recovery": {
         "health_poll_interval_s": 2.0,
         "health_fetch_timeout_ms": 1500,
@@ -36,53 +38,39 @@ REQUIRED_CONFIG_DEFAULTS: dict[str, Any] = {
 DEFAULT_CONFIG_CONTENT = """# FEAGI Configuration File
 # This file is auto-generated. Modify as needed for your deployment.
 #
-# For more information, see: https://github.com/feagi/feagi/tree/main/docs
+# For more information, see: https://github.com/feagi/feagi/tree/staging/Documentation
 
 [api]
-host = "127.0.0.1"  # Localhost only - secure by default, no firewall prompts. Override with FEAGI_API_HOST for network deployments
-port = 8000
+# The REST API, which Brain Visualizer and other programs use to read and change the brain.
+# Open FEAGI only to a network you trust. Anyone who can reach FEAGI can change the brain or send it false sensor data,
+# and so make a connected embodiment move.
+bind_host = "127.0.0.1"        # Where FEAGI listens. 0.0.0.0 lets other computers connect. Override: FEAGI_API_BIND_HOST
+advertised_host = "127.0.0.1"  # Where other computers reach it. Never 0.0.0.0. Override: FEAGI_API_ADVERTISED_HOST
+port = 8000                    # 1024 to 65535. Override: FEAGI_API_PORT or --api-port
+# FEAGI_API_HOST overrides both hosts at once.
 
-[websocket]
-host = "127.0.0.1"  # Localhost only - secure by default, no firewall prompts. Override with FEAGI_WS_HOST for network deployments
-enabled = true
-visualization_port = 8080
-sensory_port = 5558
-motor_port = 5564
+# Which web pages may use the REST API. Programs always may, and so may pages of this computer.
+#   "this-computer"                 only pages of this computer, such as Brain Visualizer in Studio
+#   ["https://bv.example.com"]      also the pages at these addresses: up to 8, each without a path
+#   "every-page"                    every page. Any website you open could then change the brain
+web_page_access = "this-computer"
 
-[burst_engine]
-# Burst duration in seconds (0.01 = 10ms bursts)
-burst_duration = 0.01
+[zenoh]
+# The Zenoh network. Brain Visualizer receives the brain's activity through it.
+# It has no login: whoever reaches this address can watch the brain and connect an embodiment that sends it sensor data
+# and receives motor data. This can also add cortical areas.
+# Open FEAGI only to a network you trust. Anyone who can reach FEAGI can change the brain or send it false sensor data,
+# and so make a connected embodiment move.
+bind_host = "127.0.0.1"  # Where FEAGI listens. 0.0.0.0 lets other computers connect
+advertised_host = "127.0.0.1"  # The address other computers use to reach FEAGI, for example 192.168.1.20. 127.0.0.1 works only on this computer. Never use 0.0.0.0
+port = 7446              # 1024 to 65535. Brain Visualizer looks for this port unless it is told otherwise
 
-# Maximum bursts to execute (0 = unlimited)
-max_bursts = 0
-
-# Enable GPU acceleration if available
-gpu_enabled = false
-
-[performance]
-# Number of worker threads for parallel processing
-worker_threads = 4
-
-# Enable performance profiling
-profiling_enabled = false
-
-[logging]
-# Log level: debug, info, warning, error
-level = "info"
-
-# Enable file logging
-file_logging = true
+[system]
+data_dir = ""  # Saved brains go to cache/.genome below this folder. Empty: .feagi in your home folder. Override: FEAGI_DATA_DIR
 
 [timeouts]
 # Timeout settings in seconds
-service_startup = 3.0
-
-[connectome]
-# Maximum neuron space allocation
-neuron_space = 1000000
-
-# Maximum synapse space allocation
-synapse_space = 10000000
+service_startup = """ + str(DEFAULT_SERVICE_STARTUP_S) + """
 
 [recovery]
 # FeagiHealthMonitor / reconnect policy used by SDK controllers.
@@ -104,6 +92,29 @@ live_measure_timeout_s       = 2.0    # A live readout (reach / pole measurement
 physics_command_timeout_s    = 3.0    # One physics primitive (reset, spring, pulse, measure), seconds
 scene_object_apply_timeout_s = 10.0   # A model rebuild (scene objects, cameras, attachments), seconds
 """
+
+
+def network_settings(config: dict[str, Any]) -> Tuple[str, int, str, int]:
+    """
+    Where FEAGI is reached: API host, API port, agent host, agent port.
+
+    A setting the config leaves out has FEAGI's own default. FEAGI doesn't read
+    ``api.host`` of earlier versions, so it has no effect here either.
+    """
+    api = config.get("api", {})
+    zenoh = config.get("zenoh", {})
+
+    def reachable(host: Any) -> str:
+        return "127.0.0.1" if str(host) == "0.0.0.0" else str(host)
+
+    api_host = reachable(api.get("advertised_host") or "127.0.0.1")
+    agent_host = reachable(zenoh.get("advertised_host") or api_host)
+    try:
+        api_port = int(api.get("port", 8000))
+        agent_port = int(zenoh.get("port", 7446))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Config ports must be numeric values.") from exc
+    return api_host, api_port, agent_host, agent_port
 
 
 def generate_default_config(output_path: Optional[Path] = None, force: bool = False) -> Path:

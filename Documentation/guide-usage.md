@@ -1,323 +1,89 @@
 # FEAGI Usage Guide
 
-*Last Updated: January 15, 2025*
+*Last Updated: December 28, 2026*
 
-This document provides detailed instructions on how to use FEAGI with the current **Rust/RTOS compatible architecture** that implements singleton patterns and direct task spawning.
+How to run FEAGI and talk to it with the FEAGI Python SDK 3.0.0.
 
-## Overview
-
-FEAGI 2.0 employs a **unified process architecture** with multiple ZMQ streams and an integrated REST API service. All components run within a single process space using direct task spawning for optimal performance and reliability.
-
-### Key Architecture Features
-- **Singleton ConnectomeManager**: Single source of truth for brain state
-- **Direct Task Spawning**: No subprocess boundaries for better performance
-- **Multi-Stream ZMQ**: Dedicated streams for different protocols
-- **Memory-Mapped State**: Zero-copy data synchronization
-- **Mission-Critical Reliability**: Clockwork precision for performance-critical applications
-
-## Running FEAGI
-
-### Standard Launch
-
-The recommended way to run FEAGI:
+## Install
 
 ```bash
-python -m feagi.main
+pip install feagi        # FEAGI, Brain Visualizer and the SDK
+pip install feagi-core   # without Brain Visualizer
 ```
 
-This starts the unified FEAGI system with:
-- **FastAPI REST Server**: Port 8001 (direct dependency injection)
-- **ZMQ REST Stream**: Port 5563 (modern REST-over-ZMQ - primary API interface)
-- **ZMQ Visualization Stream**: Port 5562 (neural data broadcasting - all areas)
-- **ZMQ Motor Stream**: Port 5564 (real-time motor control - OPU areas only)
-- **ZMQ Sensory Stream**: Port 5558 (sensory data input)
-- **ZMQ REQ/REP Stream**: Port 5555 (general purpose request-reply)
-- **ZMQ PUB/SUB Stream**: Port 5556 (publish-subscribe messaging)
-
-### Command-Line Options
+## Run FEAGI
 
 ```bash
-feagi start [--config PATH] [--genome PATH | --connectome PATH]
+feagi init                              # make the config file and folders
+feagi start                             # start with FEAGI's barebones genome
+feagi start --genome ./my_brain.genome    # start with your genome
+feagi status
+feagi restart --genome ./my_brain.genome
+feagi stop
 ```
 
-`--config` selects the active TOML configuration. `--genome` loads a fresh
-`.genome` artifact, while `--connectome` restores a trained `.connectome`
-artifact. These artifact options are mutually exclusive. Use `feagi start
---help` for process and readiness options.
+`feagi start` and `feagi restart` take `--config PATH`. Without `--genome`, FEAGI starts its barebones genome.
+`feagi start --wait --timeout 30` returns when FEAGI is ready. `feagi config show` prints the config in use.
 
-### Usage Examples
+Save the running brain's genome:
 
 ```bash
-# Standard launch with configured defaults
-feagi start
-
-# Launch with custom genome
-feagi start --genome /path/to/my_brain.genome
-
-# Resume from a saved connectome
-feagi start --connectome /path/to/trained_brain.connectome
-
-# Download the active genome
-feagi download genome --output current.genome --timeout <SECONDS>
-
-# Download a full or lite connectome
-feagi download connectome --mode full --output current.connectome --timeout <SECONDS>
-feagi download connectome --mode lite --output current-lite.connectome --timeout <SECONDS>
+feagi download genome --output current.genome --timeout 30
 ```
 
-## Architecture Components
+Start from it with `feagi start --genome ./current.genome`. A name without `./` is looked up in FEAGI's genomes folder.
 
-### Process Manager
-The **Process Manager** coordinates all FEAGI tasks with priority-based resource allocation:
+FEAGI can't load or save a connectome yet. You can save and load the genome, but it doesn't keep what the brain has learned.
 
-```python
-from feagi.process_manager import get_process_manager
-
-# Get singleton process manager
-process_manager = get_process_manager()
-
-# Access core components
-core_api = process_manager.get_core_api()
-connectome_manager = process_manager.get_connectome_manager()
-```
-
-### ConnectomeManager (Singleton)
-Mission-critical brain state management:
-
-```python
-from feagi.bdu.connectome_manager import ConnectomeManager
-
-# Always use singleton instance
-connectome = ConnectomeManager.instance()
-
-# Access brain state
-cortical_areas = connectome.get_cortical_areas()
-neuron_count = connectome.get_total_neuron_count()
-```
-
-### State Manager (Memory-Mapped)
-Zero-copy state synchronization:
-
-```python
-from feagi.core.state_manager import FeagiStateManager, GenomeState
-
-# Get singleton state manager
-state_manager = FeagiStateManager.instance()
-
-# Check system state
-if state_manager.get_genome_state() == GenomeState.LOADED:
-    print("Genome is ready for processing")
-```
-
-## ZMQ Multi-Stream Architecture
-
-FEAGI uses **dedicated streams** for different protocols and purposes:
-
-### REST Stream (Port 5563) - Primary API Interface
-Modern REST API operations over ZMQ (replaces legacy control protocol):
-
-Use the Rust SDK or `feagi-io` for REST-over-ZMQ requests; Python ZMQ bindings are not required.
-
-### Agent Management via REST Protocol
-All agent management now uses the REST protocol instead of legacy control messages:
-
-```python
-# Agent registration via REST API
-registration_request = {
-    "method": "POST",
-    "route": "/v1/agents/register",
-    "body": {
-        "agent_id": "my_agent",
-        "agent_type": "godot_bridge",
-        "capabilities": ["sensory", "motor"]
-    },
-    "timestamp": int(time.time() * 1000)
-}
-
-# Agent heartbeat via REST API
-heartbeat_request = {
-    "method": "POST",
-    "route": "/v1/agents/heartbeat",
-    "body": {
-        "agent_id": "my_agent"
-    },
-    "timestamp": int(time.time() * 1000)
-}
-```
-
-### Visualization Stream (Port 5562)
-Real-time neural activity data (publish-subscribe) - **All cortical areas**:
-
-Use the FEAGI Python SDK client (Rust-backed via `feagi-rust-py-libs`) to subscribe to the visualization stream. We do not expose a direct `pyzmq`-based API in the Python SDK.
-
-### Motor Stream (Port 5564)
-Real-time motor control data (publish-subscribe) - **OPU areas only**:
-
-Use the FEAGI Python SDK client (Rust-backed via `feagi-rust-py-libs`) for motor stream subscriptions. We do not expose a direct `pyzmq`-based API in the Python SDK.
-
-## API Access
-
-### FastAPI REST Server (Port 8001)
-Traditional HTTP REST API:
-
-```python
-import requests
-
-# System health check
-response = requests.get("http://localhost:8001/v1/system/health_check")
-health_data = response.json()
-
-# Get cortical areas
-response = requests.get("http://localhost:8001/v1/connectome/cortical_areas")
-cortical_areas = response.json()
-```
-
-### Interactive Documentation
-- **Swagger UI**: http://localhost:8001/docs
-- **ReDoc**: http://localhost:8001/redoc
-
-## Configuration
-
-### Configuration File Format
-
-```json
-{
-  "system": {
-    "burst_rate": 60,
-    "log_level": "INFO"
-  },
-  "api": {
-    "host": "127.0.0.1",
-    "port": 8001
-  },
-  "zmq": {
-    "host": "127.0.0.1",
-    "control_port": 5561,
-    "rest_port": 5563,
-    "vis_port": 5562,
-    "motor_port": 5564,
-    "req_port": 5555
-  },
-  "genome": {
-    "file_path": "/path/to/brain.genome",
-    "auto_load": true
-  }
-}
-```
-
-### Environment Variables
+## Brain Visualizer
 
 ```bash
-# Core configuration
-export FEAGI_CONFIG_FILE="/path/to/config.json"
-export FEAGI_GENOME_FILE="/path/to/brain.genome"
-export FEAGI_LOG_LEVEL="INFO"
-
-# API configuration
-export FEAGI_API_HOST="127.0.0.1"
-export FEAGI_API_PORT="8001"
-
-# ZMQ configuration
-export FEAGI_ZMQ_HOST="127.0.0.1"
-export FEAGI_ZMQ_CONTROL_PORT="5561"
-export FEAGI_ZMQ_REST_PORT="5563"
-export FEAGI_ZMQ_VIS_PORT="5562"
-export FEAGI_ZMQ_MOTOR_PORT="5564"
+feagi bv start
+feagi bv status
+feagi bv stop
 ```
 
-## Development Usage
+## Ports
 
-### Programmatic Usage
+| What | Default port |
+|------|--------------|
+| Web API | 8000 |
+| Agents and Brain Visualizer | 7446 |
+
+Both listen on this computer only unless the config says otherwise.
+
+## Config file
+
+`feagi init` writes `~/.feagi/config/feagi_configuration.toml`. The settings and what they mean are in
+[`examples/feagi_configuration.toml`](../examples/feagi_configuration.toml).
+
+## Start FEAGI from Python
 
 ```python
-from feagi.process_manager import get_process_manager
-from feagi.bdu.connectome_manager import ConnectomeManager
+from feagi.engine import FeagiEngine
 
-# Initialize FEAGI programmatically
-config = {
-    "api": {"host": "127.0.0.1", "port": 8001},
-    "zmq": {"host": "127.0.0.1", "rest_port": 5563}
-}
-
-# Get process manager and start services
-process_manager = get_process_manager()
-success = process_manager.start(config)
-
-if success:
-    # Access singleton components
-    connectome = ConnectomeManager.instance()
-    print(f"FEAGI ready with {connectome.get_total_neuron_count()} neurons")
+engine = FeagiEngine()
+engine.load_config()
+engine.load_genome("my_brain.genome")
+engine.start()
+# ...
+engine.stop()
 ```
 
-### Testing with Singleton Architecture
+## Read the running brain from Python
 
 ```python
-# In tests, ensure singleton cleanup
-def test_feagi_functionality():
-    # Test setup
-    connectome = ConnectomeManager.instance()
+from feagi.genome import GenomeAPI
 
-    # Test operations
-    cortical_area = connectome.create_cortical_area("test_area")
-    assert cortical_area is not None
+api = GenomeAPI("http://127.0.0.1:8000")
+print(api.list_cortical_area_names())
 
-    # Cleanup for next test
-    connectome.clear()  # Reset singleton state
+with open("current.genome", "wb") as file:
+    file.write(api.download_artifact())
 ```
 
-## Performance Considerations
+## Connect a device
 
-### Mission-Critical Requirements
-- **Singleton consistency**: All components use single source of truth
-- **Memory-mapped state**: Zero-copy data access for performance
-- **Direct task spawning**: No subprocess overhead
-- **Priority-based scheduling**: Critical tasks get guaranteed resources
+See the programs in [`examples/`](../examples/README.md).
 
-### Monitoring System Health
-
-```python
-from feagi.core.state_manager import FeagiStateManager
-
-state_manager = FeagiStateManager.instance()
-
-# Check critical system states
-health_check = {
-    "genome_loaded": state_manager.get_genome_state(),
-    "brain_ready": state_manager.get_brain_state(),
-    "burst_engine": state_manager.get_burst_engine_state(),
-    "api_ready": state_manager.get_api_state()
-}
-
-print(f"System Health: {health_check}")
-```
-
-## Troubleshooting
-
-### Common Issues
-
-**Genome not loading**:
-```bash
-# Check genome file path and format
-python -c "from feagi.bdu.connectome_manager import ConnectomeManager; cm = ConnectomeManager.instance(); print(cm.get_genome_info())"
-```
-
-**Port conflicts**:
-```bash
-# Check port availability
-ss -tuln | grep -E "8001|5561|5562|5563|5555"
-```
-
-**Singleton state issues**:
-```python
-# Reset singleton state if needed
-from feagi.bdu.connectome_manager import ConnectomeManager
-ConnectomeManager._instance = None  # Force singleton reset
-```
-
-## Related Documentation
-
-- [System Architecture](arch-system-overview.md)
-- [ZMQ Architecture](arch-zmq.md)
-- [Installation Guide](guide-installation.md)
-- [Contribution Guide](guide-contribution.md)
-- [Rust/RTOS Migration](arch-rust-rtos-migration.md)
+Motors move only after your program asks a person and calls `brain_output.allow_motion()`, at the start and again after each new connection to FEAGI. A short gap keeps the permission, unless you turn on `brain_output.stop_without_brain()`. First tell the SDK where each servo is: with a wrong position the servo jumps.

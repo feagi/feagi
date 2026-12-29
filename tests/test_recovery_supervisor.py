@@ -27,7 +27,7 @@ from feagi.pns.recovery_supervisor import (
 
 pytestmark = pytest.mark.skipif(
     not hasattr(FeagiRecoveryTrigger, "not_registered"),
-    reason="installed feagi_rust_py_libs wheel predates the NotRegistered recovery trigger",
+    reason="installed feagi_python_ffi wheel predates the NotRegistered recovery trigger",
 )
 
 COOLDOWN_MS = 1_000
@@ -77,7 +77,7 @@ class FakeFeagi:
 def feagi(monkeypatch: pytest.MonkeyPatch) -> FakeFeagi:
     fake = FakeFeagi()
     monkeypatch.setattr(
-        health_monitor_module, "_rust_fetch_health_snapshot", lambda _config: fake.snapshot()
+        health_monitor_module, "fetch_health_snapshot_blocking", lambda *_: fake.snapshot()
     )
     return fake
 

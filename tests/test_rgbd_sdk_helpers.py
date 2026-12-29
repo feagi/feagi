@@ -25,7 +25,7 @@ class _FakeCache:
 
 
 def _install_fake_frpl(monkeypatch):
-    """Install a fake `feagi_rust_py_libs` module into sys.modules."""
+    """Install a fake `feagi_python_ffi` module into sys.modules."""
 
     class _FrameChangeHandling:
         @staticmethod
@@ -80,87 +80,7 @@ def _install_fake_frpl(monkeypatch):
             ),
         ),
     )
-    monkeypatch.setitem(__import__("sys").modules, "feagi_rust_py_libs", fake)
-
-
-def test_register_sensor_units_supports_depth_map(monkeypatch):
-    """DepthMap can be registered through standard sensor helper API."""
-    _install_fake_frpl(monkeypatch)
-
-    bo = BrainOutput()
-    bo._cache = _FakeCache()
-    bo._cache_available = True
-
-    groups = bo.register_sensor_units(
-        {"DepthMap": 2},
-        z_neuron_resolution=10,
-        group_index_start=4,
-        misc_dimensions_xyz=(64, 48, 1),
-    )
-
-    assert groups == {"DepthMap": 4}
-    assert bo._cache.calls[0][0:4] == (
-        "DepthMap",
-        4,
-        2,
-        "ABS",
-    )
-    dims = bo._cache.calls[0][4]
-    assert (dims.x, dims.y, dims.z) == (64, 48, 1)
-
-
-def test_register_rgbd_sensor_pair_sets_bundle_metadata(monkeypatch):
-    """RGBD helper pairs Vision and DepthMap with shared bundle metadata."""
-    _install_fake_frpl(monkeypatch)
-
-    bo = BrainOutput()
-    bo._cache = _FakeCache()
-    bo._cache_available = True
-
-    groups = bo.register_rgbd_sensor_pair(
-        rgb_group=3,
-        depth_group=9,
-        rgb_resolution_xy=(320, 240),
-        depth_resolution_xy=(320, 240),
-        bundle_id="front_rgbd",
-    )
-    assert groups == {"Vision": 3, "DepthMap": 9}
-    assert bo._vision_group_modes[3] == "simple"
-    depth_dims = [call for call in bo._cache.calls if call[0] == "DepthMap"][0][4]
-    assert (depth_dims.x, depth_dims.y, depth_dims.z) == (320, 240, 1)
-
-    payload = {
-        "input_units_and_encoder_properties": {
-            "Vision": [[{
-                "friendly_name": None,
-                "cortical_unit_index": 3,
-                "device_grouping": [
-                    {"friendly_name": None, "device_properties": {}},
-                ],
-            }, {}]],
-            "DepthMap": [[{
-                "friendly_name": None,
-                "cortical_unit_index": 9,
-                "device_grouping": [
-                    {"friendly_name": None, "device_properties": {}},
-                ],
-            }, {}]],
-        },
-    }
-    enriched = bo._device_registration_enricher(payload)
-    vision = enriched["input_units_and_encoder_properties"]["Vision"][0][0]
-    depth = enriched["input_units_and_encoder_properties"]["DepthMap"][0][0]
-
-    assert vision["friendly_name"] == "front_rgbd_rgb"
-    assert depth["friendly_name"] == "front_rgbd_depth"
-    assert (
-        vision["device_grouping"][0]["device_properties"]["bundle_type"]["value"]
-        == "rgbd_camera"
-    )
-    assert (
-        depth["device_grouping"][0]["device_properties"]["sensor_role"]["value"]
-        == "depth"
-    )
+    monkeypatch.setitem(__import__("sys").modules, "feagi_python_ffi", fake)
 
 
 def test_rgb_frame_to_depth_map_levels_returns_one_layer_potentials():

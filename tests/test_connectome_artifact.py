@@ -50,11 +50,11 @@ def test_file_helpers_reject_other_extensions(tmp_path: Path) -> None:
 def test_public_exports_include_artifact_and_migration_apis(monkeypatch) -> None:
     """Wildcard exports retain the supported connectome surface."""
     # The wildcard resolves the lazily exported exception from the Rust library.
-    rust_module = ModuleType("feagi_rust_py_libs.connectome")
+    rust_module = ModuleType("feagi_python_ffi.connectome")
     rust_module.UnsupportedArtifactVersionError = type(
         "UnsupportedArtifactVersionError", (ValueError,), {}
     )
-    monkeypatch.setitem(sys.modules, "feagi_rust_py_libs.connectome", rust_module)
+    monkeypatch.setitem(sys.modules, "feagi_python_ffi.connectome", rust_module)
     namespace: dict[str, object] = {}
 
     exec("from feagi.connectome import *", namespace)

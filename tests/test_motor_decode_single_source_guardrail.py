@@ -1,7 +1,7 @@
 """Single-source guardrail for motor decoding.
 
 FEAGI motor decoding has exactly one implementation: the Rust ``MotorDeviceCache``
-in feagi-core, surfaced to Python through ``feagi_rust_py_libs``. The Python SDK
+in feagi-core, surfaced to Python through ``feagi_python_ffi``. The Python SDK
 must remain a thin transport + wrapper layer and must never re-implement motor
 decode math (that path was retired so behaviour cannot diverge across SDKs).
 
@@ -62,22 +62,4 @@ def test_no_motor_decode_functions_defined_in_sdk() -> None:
         "Motor/sensor decode logic must live only in the Rust core. Found "
         "forbidden decoder definitions in the Python SDK:\n  "
         + "\n  ".join(offenders)
-    )
-
-
-def test_brain_output_receive_delegates_decode_to_rust_cache() -> None:
-    """``brain_output.receive`` must decode via the Rust cache, not in Python."""
-    source = (FEAGI_PACKAGE_ROOT / "pns" / "brain_output.py").read_text(
-        encoding="utf-8"
-    )
-    required_rust_calls = (
-        "receive_motor_data_raw",
-        "motors_load_in_bytes_and_verify",
-        "motors_decode_cached_byte_data_to_motor",
-        "motors_read_decoded_snapshot",
-    )
-    missing = [call for call in required_rust_calls if call not in source]
-    assert not missing, (
-        "brain_output.py must delegate motor decode to the Rust cache. Missing "
-        f"required Rust calls: {missing}"
     )

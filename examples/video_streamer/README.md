@@ -1,58 +1,30 @@
-# Video Streamer Example
+# Video and depth camera examples
 
-Simple video streaming with `FeagiEngine` and `VideoStreamAgent`. Video is sent to FEAGI only; no local video window.
+| Program | What it sends to the brain |
+|---------|----------------------------|
+| `example_video_simple.py` | Videos and pictures from a folder |
+| `example_rgbd_pair.py` | A color picture and a depth map, both made up |
+| `example_rgbd_realsense.py` | The color picture and depth map of an Intel RealSense camera |
 
-Covers: basic streaming, generator pattern for motor control, manual agent control, and a sensorimotor loop.
-
-## Requirements
-
-- Python 3.10+
-- See `requirements.txt`. Video support requires opencv-python (e.g. install SDK with `[video]` extra).
-
-## Configuration
-
-Config is read from `feagi_configuration.toml`. Lookup order: this folder, then parent `examples/` folder, or set `FEAGI_CONFIG_PATH`. Optional: `FEAGI_VIDEO_PATH` for video file; `FEAGI_AGENT_DESCRIPTOR_B64`, `FEAGI_AUTH_TOKEN_B64` for agent/auth.
-
-By default the example streams from `./assets/rotating_bar.m4v`. Place your video in the `assets/` folder in this directory, or set `FEAGI_VIDEO_PATH` to another path.
+You need Python 3.10 or newer and the packages in `requirements.txt`.
 
 ## Run
 
-From this folder:
+Start FEAGI first. Then, from this folder:
 
 ```bash
 python example_video_simple.py
-```
-
-RGBD paired registration example:
-
-```bash
 python example_rgbd_pair.py
-```
-
-RealSense true-depth RGBD example:
-
-```bash
 FEAGI_DEPTH_LEVELS=256 FEAGI_RGBD_MAX_DEPTH_M=6.0 python example_rgbd_realsense.py
 ```
 
-With a custom video path:
+On Windows PowerShell, set them first: `$env:FEAGI_DEPTH_LEVELS=256; $env:FEAGI_RGBD_MAX_DEPTH_M=6.0`
 
-```bash
-FEAGI_VIDEO_PATH=/path/to/video.mp4 python example_video_simple.py
-```
+The video example plays every video and picture in `assets/`. Set `FEAGI_ASSETS_DIR` to use another folder.
 
-To see neuron activity in Brain Visualizer: load a genome with vision cortical areas before `engine.start()` and connect BV to the same FEAGI instance. If FEAGI logs "Unknown cortical area", use a genome whose vision (IPU) areas match the agent's pipeline (see project docs).
+The RealSense example also needs `pip install pyrealsense2`.
 
-## RGBD Notes
+The depth of a pixel lands at the same place in the brain as its color. A 320x240 camera gets a depth area 320 wide
+and 240 high.
 
-- `example_rgbd_pair.py` registers one physical sensor as sibling `Vision` and
-  `DepthMap` units with shared `bundle_id` metadata.
-- Replace `get_rgb_frame()` and `get_depth_plane()` with your hardware code
-  (for example, RGB + depth streams from RealSense).
-- `DepthMap` is one layer: each pixel's potential is its normalized depth, so
-  `FEAGI_DEPTH_LEVELS` sets resolution without adding neurons.
-- If you want synthetic depth from RGB only, generate it explicitly with
-  `brain_output.rgb_frame_to_depth_map_levels(...)` and pass it to
-  `write_rgbd_tick(...)`.
-- `example_rgbd_realsense.py` uses `pyrealsense2` and true depth frames; install
-  RealSense Python bindings in your active virtual environment first.
+If FEAGI runs on another computer, set `FEAGI_HOST`, and `FEAGI_PORT` if it isn't 7446. On that computer, set `bind_host` and `advertised_host` under `[api]` and `[zenoh]` in FEAGI's configuration. Open FEAGI only to a network you trust.

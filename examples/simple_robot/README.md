@@ -1,38 +1,20 @@
-# Simple Robot Example
+# Simple robot example
 
-Demonstrates the FEAGI SDK 2.0 inputs/outputs API for a simple robot with:
+A camera (640x480) and a distance sensor (0 to 400 cm) go to the brain. The brain moves a head servo and two wheels.
+The sensor values are made up, so you can run it without a robot.
 
-- Camera (640x480 visual input)
-- Infrared sensor (distance 0-400 cm)
-- Servo motor (0-180 deg)
-- Rotary motors (bidirectional wheels)
-
-Shows how to register sensors and motors, configure and connect to FEAGI, send sensor data, and receive motor commands.
-
-## Requirements
-
-- Python 3.10+
-- See `requirements.txt` in this folder.
-
-## Configuration
-
-Connection uses environment variables (no hardcoded hosts/ports). Optionally use `feagi_configuration.toml` from the parent `examples/` folder or set `FEAGI_CONFIG_PATH`.
-
-Required env: `FEAGI_AGENT_DESCRIPTOR_B64`, `FEAGI_HOST`, `FEAGI_REGISTRATION_PORT`, `FEAGI_SENSORY_PORT`, `FEAGI_MOTOR_PORT`, `FEAGI_CONNECTION_TIMEOUT_MS`, `FEAGI_REGISTRATION_RETRIES`, `FEAGI_HEARTBEAT_INTERVAL_S`.
+You need Python 3.10 or newer and the packages in `requirements.txt`.
 
 ## Run
 
-From this folder (with venv activated and env set):
+1. Start FEAGI.
+2. In `example_simple_robot.py`, set `HEAD_START_ANGLE` to where your head servo is now. A wrong value makes it jump.
+3. Put your hardware code in `set_head()` and `set_wheels()`.
+4. Run `python example_simple_robot.py`.
+5. Check the robot, then press Enter. Only then may the brain move it.
 
-```bash
-python example_simple_robot.py
-```
+While FEAGI is away the program stops the wheels. After a short gap the brain goes on moving the robot. If FEAGI was restarted, the program asks you again.
 
-Or from the SDK root with PYTHONPATH:
+A new motor area stays silent until you wire it in the brain. To do that, open Brain Visualizer with `feagi bv start` and connect a brain area to the motor area. It comes with `pip install feagi`. Until then the motors don't move.
 
-```bash
-cd feagi-python-sdk/examples/simple_robot
-python example_simple_robot.py
-```
-
-FEAGI must be running; `feagi_rust_py_libs` is required for the PNS client.
+If FEAGI runs on another computer, set `FEAGI_HOST`, and `FEAGI_PORT` if it isn't 7446. On that computer, set `bind_host` and `advertised_host` under `[api]` and `[zenoh]` in FEAGI's configuration. Open FEAGI only to a network you trust.

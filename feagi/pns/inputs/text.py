@@ -35,17 +35,7 @@ class TextStream(BaseInput):
             max_length=100
         )
         
-        # Configure (all params required; see examples/simple_robot)
-        brain_input.configure(
-            feagi_host="localhost",
-            feagi_port=5558,
-            motor_port=5564,
-            transport="zmq",
-            api_port=8000,
-            feagi_http_timeout_s=10.0,
-            heartbeat_interval_s=5.0,
-            heartbeat_join_timeout_s=2.0,
-        )
+        brain_input.configure(feagi_host="localhost", agent_name="text_chat")
         brain_input.connect()
         
         while True:
@@ -75,8 +65,15 @@ class TextStream(BaseInput):
         self._tokenizer = None
         self._pending_token_ids: Deque[int] = deque()
 
+    def _unit_spec(self, group_id: int):
+        from feagi.pns.session import SENSOR, UnitSpec
+
+        self._ensure_tokenizer()
+        size = (1, 1, int(self.depth))
+        return UnitSpec(SENSOR, "TextInput", group_id, 1, {"channel_sizes": [(0, size)]})
+
     def _ensure_tokenizer(self) -> None:
-        """Lazy-load GPT-2 tokenizer via feagi_rust_py_libs."""
+        """Lazy-load GPT-2 tokenizer via feagi_python_ffi."""
         if self._tokenizer is not None:
             return
         if self.tokenizer != "gpt2":
@@ -86,10 +83,10 @@ class TextStream(BaseInput):
                 "tokenizer_json_path must be provided for tokenizer='gpt2'."
             )
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
         except ImportError as e:
             raise ImportError(
-                "feagi_rust_py_libs is required for tokenizer='gpt2'."
+                "feagi_python_ffi is required for tokenizer='gpt2'."
             ) from e
         data_types = frpl.connector_core.data_types
         self._tokenizer = data_types.Gpt2Tokenizer.from_file(
@@ -150,24 +147,7 @@ class TextStream(BaseInput):
             self._pending_token_ids.append(int(token_id))
     
     def _register_with_cache(self, cache, group_id: int):
-        """Register with Rust IOCache"""
-        import feagi_rust_py_libs as frpl
-
-        self._ensure_tokenizer()
-        dims = frpl.connector_core.data_types.descriptors.MiscDataDimensions(
-            1,
-            1,
-            int(self.depth),
-        )
-        frame = (
-            frpl.data_structures.genomic.cortical_area.FrameChangeHandling.Absolute
-        )
-        cache.sensor_text_english_input_register(
-            group=group_id,
-            number_channels=1,
-            frame_change_handling=frame,
-            misc_data_dimensions=dims,
-        )
+        """Nothing to prepare: the tokens go straight to the agent."""
 
     def get_registration_capabilities(self) -> dict:
         """Return structured capabilities for agent registration (iten).
@@ -180,7 +160,7 @@ class TextStream(BaseInput):
                 "TextStream input is not registered (group_id is None)."
             )
 
-        import feagi_rust_py_libs as frpl
+        import feagi_python_ffi as frpl
 
         genomic = frpl.data_structures.genomic
         FrameChangeHandling = genomic.cortical_area.FrameChangeHandling
@@ -205,33 +185,11 @@ class TextStream(BaseInput):
             }
         }
     
-    def _write_to_cache(self, cache):
-        """Write current text to Rust IOCache"""
-        import feagi_rust_py_libs as frpl
-
+    def _write_to_cache(self, session):
+        """One token per data frame; nothing when no text waits."""
         if not self._pending_token_ids:
-            # Gap semantics: emit no token (send an all-zero MiscData buffer).
-            blank = frpl.connector_core.data_types.MiscData(
-                1,
-                1,
-                int(self.depth),
-            )
-            cache.sensor_text_english_input_write(
-                group=self.group_id,
-                channel_index=0,
-                data=blank,
-            )
             return
+        from feagi.pns.session import SENSOR
 
         token_id = int(self._pending_token_ids.popleft())
-        data_types = frpl.connector_core.data_types
-        misc = data_types.TextTokenCodec.encode_to_misc_data(
-            token_id,
-            int(self.depth),
-        )
-        cache.sensor_text_english_input_write(
-            group=self.group_id,
-            channel_index=0,
-            data=misc,
-        )
-
+        session.set_token((SENSOR, "TextInput", self.group_id), 0, 0, token_id)

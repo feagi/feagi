@@ -1,190 +1,125 @@
 """
-Simple Robot Example using FEAGI SDK 2.0
+Simple robot example: a camera and a distance sensor go to the brain, and the
+brain moves a head servo and two wheels.
 
-Demonstrates the new inputs/outputs API for a simple robot with:
-- Camera (640x480 visual input)
-- Infrared sensor (distance sensing 0-400cm)
-- Servo motor (positional control 0-180 deg)
-- Rotary motors (bidirectional wheel control)
-
-This example shows how to:
-1. Register sensors and motors
-2. Configure and connect to FEAGI
-3. Send sensor data in a loop
-4. Receive motor commands from FEAGI
+FEAGI must already be running. The motors move only after you press Enter.
+The sensor values are made up: replace them with your hardware code.
 """
 
 import os
-from feagi.pns.inputs import Camera, Infrared
-from feagi.pns.outputs import ServoMotor, RotaryMotor
-from feagi.pns import brain_input, brain_output
-import numpy as np
+import signal
 import time
 
+import numpy as np
 
-def require_env(name: str) -> str:
-    value = os.environ.get(name)
-    if not value:
-        raise RuntimeError(f"Missing required environment variable: {name}")
-    return value
+from feagi.pns import brain_input, brain_output
+from feagi.pns.inputs import Camera, Infrared
+from feagi.pns.outputs import RotaryMotor, ServoMotor
 
+FEAGI_HOST = os.environ.get("FEAGI_HOST", "127.0.0.1")
+FEAGI_PORT = int(os.environ.get("FEAGI_PORT", "7446"))
 
-def parse_env_int(name: str) -> int:
-    return int(require_env(name))
-
-
-def parse_env_float(name: str) -> float:
-    return float(require_env(name))
+# Change this to where your head servo really is now, in degrees.
+# A wrong value makes the servo jump.
+HEAD_START_ANGLE = 90.0
 
 
-def main():
-    print("=" * 60)
-    print("FEAGI 2.0 - Simple Robot Example")
-    print("=" * 60)
+def set_head(angle: float) -> None:
+    """Put your servo code here."""
 
-    # === Register Inputs ===
-    print("\nRegistering inputs...")
 
-    camera = Camera.register(
-        resolution=(640, 480),
-        encoding="absolute",
-        position="center"
-    )
-    print("  Camera registered (640x480)")
+def set_wheels(left: float, right: float) -> None:
+    """
+    Put your motor code here. Speeds are from -1 to 1, and 0 stops a wheel.
+    If your motor board keeps the last speed when this program ends, set a timeout on the board.
+    """
 
-    infrared_front = Infrared.register(
-        encoding="absolute",
-        inverted=False,
-        min_distance=0.0,
-        max_distance=400.0
-    )
-    print("  Infrared sensor registered (0-400cm)")
 
-    # === Register Outputs ===
-    print("\nRegistering outputs...")
+def _end(signum, frame) -> None:
+    """SIGTERM ends the program as Ctrl+C does, with the same clean-up."""
+    raise SystemExit(128 + signum)
 
-    servo_head = ServoMotor.register(range=(0, 180))
-    print("  Servo motor registered (0-180 deg)")
 
-    motor_left = RotaryMotor.register(bidirectional=True)
-    motor_right = RotaryMotor.register(bidirectional=True)
-    print("  Rotary motors registered (left, right)")
+def main() -> None:
+    signal.signal(signal.SIGTERM, _end)
+    camera = Camera.register(resolution=(640, 480))
+    infrared = Infrared.register(min_distance=0.0, max_distance=400.0)
+    head = ServoMotor.register(range=(0, 180))
+    left_wheel = RotaryMotor.register(bidirectional=True)
+    right_wheel = RotaryMotor.register(bidirectional=True)
 
-    # === Configure Connection ===
-    print("\nConfiguring connection...")
+    for connection in (brain_input, brain_output):
+        connection.configure(feagi_host=FEAGI_HOST, feagi_port=FEAGI_PORT, agent_name="simple_robot_example")
+    brain_input.connect()
+    brain_output.connect()
 
-    agent_id = require_env("FEAGI_AGENT_DESCRIPTOR_B64")
-    feagi_host = require_env("FEAGI_HOST")
-    feagi_registration_port = parse_env_int("FEAGI_REGISTRATION_PORT")
-    feagi_sensory_port = parse_env_int("FEAGI_SENSORY_PORT")
-    feagi_motor_port = parse_env_int("FEAGI_MOTOR_PORT")
-    feagi_connection_timeout_ms = parse_env_int("FEAGI_CONNECTION_TIMEOUT_MS")
-    feagi_registration_retries = parse_env_int("FEAGI_REGISTRATION_RETRIES")
-    feagi_heartbeat_interval_s = parse_env_float("FEAGI_HEARTBEAT_INTERVAL_S")
-
-    feagi_api_port = parse_env_int("FEAGI_API_PORT")
-    feagi_http_timeout_s = parse_env_float("FEAGI_HTTP_TIMEOUT_S")
-    brain_input.configure(
-        feagi_host=feagi_host,
-        feagi_port=feagi_sensory_port,
-        motor_port=feagi_motor_port,
-        transport="zmq",
-        api_port=feagi_api_port,
-        feagi_http_timeout_s=feagi_http_timeout_s,
-        heartbeat_interval_s=feagi_heartbeat_interval_s,
-        heartbeat_join_timeout_s=2.0,
-    )
-
-    brain_output.configure(
-        agent_id=agent_id,
-        feagi_host=feagi_host,
-        feagi_registration_port=feagi_registration_port,
-        feagi_sensory_port=feagi_sensory_port,
-        feagi_motor_port=feagi_motor_port,
-        transport="zmq",
-        feagi_connection_timeout_ms=feagi_connection_timeout_ms,
-        feagi_registration_retries=feagi_registration_retries,
-        feagi_heartbeat_interval_s=feagi_heartbeat_interval_s,
-    )
-
-    print(
-        f"  Configured: {feagi_host}:{feagi_sensory_port} (input), "
-        f"{feagi_host}:{feagi_motor_port} (output)"
-    )
-
-    # === Connect ===
-    print("\nConnecting to FEAGI...")
-
+    head_angle = HEAD_START_ANGLE  # where the head is
+    lost = False
+    ask = True  # A person allows motion: at the start, and when FEAGI was away and the permission is gone
+    loop = 0
     try:
-        brain_input.connect()
-        brain_output.connect()
-        print("  Connected successfully!")
-    except Exception as e:
-        print(f"  Connection failed: {e}")
-        print("\n  Make sure:")
-        print("    1. FEAGI is running on localhost")
-        print("    2. feagi_rust_py_libs is installed")
-        return
-
-    # === Main Agent Loop ===
-    print("\nStarting agent loop...")
-    print("  (Press Ctrl+C to stop)\n")
-
-    try:
-        loop_count = 0
         while True:
-            loop_count += 1
-
-            # === Simulate sensor readings ===
-            # In real code, replace with actual hardware API calls
-
-            # Generate fake camera frame (random noise)
-            camera_frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
-
-            # Simulate infrared reading (oscillating distance)
-            ir_distance = 200.0 + 100.0 * np.sin(loop_count * 0.1)
-
-            # === Update FEAGI inputs ===
-            camera.set_frame(camera_frame)
-            infrared_front.set_distance(ir_distance)
-
-            # === Send to FEAGI ===
+            loop += 1
+            camera.set_frame(np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8))
+            distance_cm = 200.0 + 100.0 * np.sin(loop * 0.1)
+            infrared.set_distance(distance_cm)
             brain_input.send()
-
-            # === Receive from FEAGI ===
             brain_output.receive()
 
-            # === Read motor commands ===
-            head_angle = servo_head.get_angle()
-            left_speed = motor_left.get_speed()
-            right_speed = motor_right.get_speed()
+            if not brain_output.is_registered():
+                if not lost:
+                    print("Lost FEAGI. The wheels are stopped until it is back.")
+                lost = True
+                set_wheels(0.0, 0.0)
+            else:
+                if brain_output.may_move():
+                    ask = False
+                    if lost:
+                        # FEAGI is back and the brain may still move the head. FEAGI may have forgotten where
+                        # the head is, so give it the last angle again. This is only right if the servo kept its power
+                        # and nothing moved it.
+                        brain_output.set_servo_start_positions({(head.group_id, head.channel): head_angle})
+                elif lost:
+                    ask = True
+                lost = False
+                # Not asked again during a pause: the permission is kept
+                if ask and not brain_output.may_move():
+                    set_wheels(0.0, 0.0)
+                    brain_output.set_servo_start_positions({(head.group_id, head.channel): head_angle})
+                    print(
+                        f"Check that the head servo is at {head_angle:.0f} degrees now. "
+                        "If not, press Ctrl+C and correct HEAD_START_ANGLE in this program."
+                    )
+                    input(
+                        "Make sure nothing is in the way and the robot can't drive off an edge. "
+                        "Then press Enter to let the brain move it: "
+                    )
+                    if brain_output.allow_motion():
+                        ask = False
+                    else:
+                        print("The brain can't move the motors yet. Check that FEAGI is running a brain, then try again.")
 
-            # === Apply to hardware ===
-            # In real code, replace with actual hardware API calls
-            # set_servo_angle(head_angle)
-            # set_motor_speeds(left_speed, right_speed)
+            angle = head.get_angle()
+            if angle is not None:  # None: the brain commands nothing, so send nothing
+                set_head(angle)
+                head_angle = angle
+            if brain_output.may_move():
+                set_wheels(left_wheel.get_speed(), right_wheel.get_speed())
+            else:
+                set_wheels(0.0, 0.0)  # Not allowed yet, or paused
 
-            # Print status every 10 loops
-            if loop_count % 10 == 0:
-                print(f"[Loop {loop_count:04d}] "
-                      f"IR={ir_distance:6.1f}cm | "
-                      f"Head={head_angle:5.1f} deg | "
-                      f"Motors=({left_speed:+.2f}, {right_speed:+.2f})")
-
-            # Small delay
-            time.sleep(0.1)
-
-    except KeyboardInterrupt:
-        print("\n\nStopping agent...")
-
-    # === Cleanup ===
-    brain_input.disconnect()
-    brain_output.disconnect()
-    print("Disconnected")
-
-    print("\n" + "=" * 60)
-    print("Agent stopped successfully!")
-    print("=" * 60)
+            if loop % 20 == 0:
+                print(
+                    f"Distance {distance_cm:.0f} cm, head {head_angle:.1f} degrees, "
+                    f"wheels {left_wheel.get_speed():+.2f} {right_wheel.get_speed():+.2f}"
+                )
+            time.sleep(0.04)
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopping.")
+    finally:
+        set_wheels(0.0, 0.0)
+        brain_input.disconnect()
+        brain_output.disconnect()
 
 
 if __name__ == "__main__":

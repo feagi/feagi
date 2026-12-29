@@ -1,6 +1,6 @@
 """Contract test: the SDK report dataclass against the real native validator.
 
-Unlike ``test_connectome_migration.py`` this does not stub ``feagi_rust_py_libs``.
+Unlike ``test_connectome_migration.py`` this does not stub ``feagi_python_ffi``.
 It fails when the native report gains or loses a field the dataclass does not mirror.
 """
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("feagi_rust_py_libs.connectome")
+pytest.importorskip("feagi_python_ffi.connectome")
 
 from feagi.connectome import (  # noqa: E402
     ConnectomeMigrationReport,
@@ -22,7 +22,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "minimal_valid.connectome"
 
 def test_native_report_keys_match_dataclass_fields() -> None:
     """Every key the native validator emits must be a dataclass field, and vice versa."""
-    from feagi_rust_py_libs.connectome import (
+    from feagi_python_ffi.connectome import (
         validate_and_migrate_connectome as rust_validate,
     )
 

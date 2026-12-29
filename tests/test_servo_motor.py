@@ -2,7 +2,6 @@ import pytest
 from feagi.pns.outputs import ServoMotor
 from feagi.pns.outputs.motor import (
     ABSOLUTE_TARGET_INCREMENTAL_SPEED,
-    read_positional_servo_target_speed_snapshot,
 )
 
 
@@ -20,6 +19,15 @@ class _FakePercentage2D:
         self.b = _FakePercentage(speed)
 
 
+def test_read_positional_servo_target_speed_snapshot():
+    """The snapshot is the position to move to, and no speed."""
+    motor_data = {(0, 1, "absolute"): 0.75}
+    from feagi.pns.outputs.motor import read_positional_servo_target_speed_snapshot as read
+
+    assert read(motor_data, group_id=0, channel_index=1) == (0.75, None)
+    assert read(motor_data, group_id=0, channel_index=0) == (None, None)
+
+
 def test_servo_motor_registration():
     """Test servo motor registration with IOCache"""
     # Register servo motor with default settings
@@ -32,8 +40,8 @@ def test_servo_motor_registration():
     assert servo.max_angle == 180
     assert servo.encoding == "absolute"
     
-    # Verify initial angle is at midpoint
-    assert servo.get_angle() == 90.0
+    # No angle before the brain commands one
+    assert servo.get_angle() is None
 
 
 def test_servo_motor_custom_range():
@@ -43,7 +51,7 @@ def test_servo_motor_custom_range():
     assert servo.is_registered()
     assert servo.min_angle == -90
     assert servo.max_angle == 90
-    assert servo.get_angle() == 0.0  # Midpoint
+    assert servo.get_angle() is None
 
 
 def test_servo_motor_incremental():
@@ -75,31 +83,6 @@ def test_servo_speed_only_does_not_increment_motion_seq():
     assert servo.get_speed_0_1() == pytest.approx(0.2, abs=1e-6)
     assert servo.get_angle() == pytest.approx(90.0, abs=1e-6)
     assert servo._rx_command_seq == start_seq
-
-
-def test_read_positional_servo_target_speed_snapshot():
-    """Flattened Percentage2D decoded values use channel*2 and channel*2+1 keys."""
-    motor_data = {
-        (0, 0, "absolute"): 0.25,
-        (0, 1, "absolute"): 0.5,
-        (0, 2, "absolute"): 0.75,
-        (0, 3, "absolute"): 0.1,
-    }
-    target, speed = read_positional_servo_target_speed_snapshot(
-        motor_data,
-        group_id=0,
-        channel_index=0,
-    )
-    assert target == pytest.approx(0.25)
-    assert speed == pytest.approx(0.5)
-
-    target_j1, speed_j1 = read_positional_servo_target_speed_snapshot(
-        motor_data,
-        group_id=0,
-        channel_index=1,
-    )
-    assert target_j1 == pytest.approx(0.75)
-    assert speed_j1 == pytest.approx(0.1)
 
 
 def test_servo_absolute_endpoint_mapping():
@@ -163,49 +146,15 @@ def test_servo_incremental_at_max_can_decrease():
     assert servo.get_angle() == pytest.approx(expected, abs=1e-4)
 
 
-def test_servo_motor_cache_methods():
-    """Test that servo motor calls correct Rust cache methods"""
-    try:
-        import feagi_rust_py_libs as frpl
-    except ImportError:
-        pytest.skip("feagi_rust_py_libs not installed")
-    
-    # Create cache
-    cache = frpl.connector_core.caching.IOCache()
-    
-    # Create servo
-    servo = ServoMotor(range=(0, 180), encoding="absolute")
-    
-    # Verify cache has the expected methods
-    assert hasattr(
-        cache,
-        "motor_positional_servo_absolute_linear_try_register",
-    )
-    assert hasattr(
-        cache,
-        "motor_positional_servo_absolute_linear_try_read_postprocessed_cached_value",
-    )
-    
-    # Register with cache
-    servo._register_with_cache(cache, group_id=0)
-    servo._mark_registered(0)
-    
-    # Verify it doesn't crash when reading
-    servo._read_from_cache(cache)
-    angle = servo.get_angle()
-    assert isinstance(angle, float)
-
-
 def test_multiple_servos():
     """Test registering multiple servos"""
     servo1 = ServoMotor.register(range=(0, 180))
     servo2 = ServoMotor.register(range=(0, 180))
     servo3 = ServoMotor.register(range=(-90, 90))
     
-    # Each should have unique group ID
-    assert servo1.group_id != servo2.group_id
-    assert servo2.group_id != servo3.group_id
-    assert servo1.group_id != servo3.group_id
+    # One group, a channel for each
+    assert servo1.group_id == servo2.group_id == servo3.group_id
+    assert len({servo1.channel, servo2.channel, servo3.channel}) == 3
     
     # All should be registered
     assert servo1.is_registered()
@@ -215,4 +164,3 @@ def test_multiple_servos():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-

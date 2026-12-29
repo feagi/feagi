@@ -38,7 +38,7 @@ def validate_and_migrate_connectome(
         ValueError: The artifact is corrupt or semantically invalid.
             ``UnsupportedArtifactVersionError`` is a ``ValueError`` subclass.
     """
-    from feagi_rust_py_libs.connectome import (
+    from feagi_python_ffi.connectome import (
         validate_and_migrate_connectome as rust_validate_and_migrate,
     )
 
@@ -57,7 +57,7 @@ def supported_artifact_versions() -> dict[str, int]:
         Mapping with the int-valued keys ``contract``, ``container``,
         ``connectome_schema`` and ``genome_schema``.
     """
-    from feagi_rust_py_libs.connectome import (
+    from feagi_python_ffi.connectome import (
         supported_artifact_versions as rust_supported_artifact_versions,
     )
 
@@ -68,11 +68,11 @@ def supported_artifact_versions() -> dict[str, int]:
 def __getattr__(name: str) -> Any:
     """Resolve ``UnsupportedArtifactVersionError`` from the Rust library on first use.
 
-    The exception class lives in ``feagi_rust_py_libs`` and is imported lazily, like the
+    The exception class lives in ``feagi_python_ffi`` and is imported lazily, like the
     other Rust-backed calls here, so importing this package does not require it.
     """
     if name == "UnsupportedArtifactVersionError":
-        from feagi_rust_py_libs.connectome import UnsupportedArtifactVersionError
+        from feagi_python_ffi.connectome import UnsupportedArtifactVersionError
 
         return UnsupportedArtifactVersionError
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

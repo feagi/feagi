@@ -46,17 +46,7 @@ class Camera(BaseInput):
             position="center"
         )
         
-        # Configure (all params required; see examples/video_streamer)
-        brain_input.configure(
-            feagi_host="localhost",
-            feagi_port=5558,
-            motor_port=5564,
-            transport="zmq",
-            api_port=8000,
-            feagi_http_timeout_s=10.0,
-            heartbeat_interval_s=5.0,
-            heartbeat_join_timeout_s=2.0,
-        )
+        brain_input.configure(feagi_host="localhost", agent_name="camera_vision")
         brain_input.connect()
         
         # Main loop
@@ -66,6 +56,21 @@ class Camera(BaseInput):
             brain_input.send()
     """
     
+    uses_image_processing = True
+
+    def _unit_spec(self, group_id):
+        from feagi.pns.session import SENSOR, UnitSpec
+
+        width, height = self.central_resolution or (128, 128)
+        side_width, side_height = self.peripheral_resolution or (32, 32)
+        sizes = [
+            (area, (width, height, 3) if area == 4 else (side_width, side_height, 3)) for area in range(9)
+        ]
+        return UnitSpec(SENSOR, "SegmentedVision", group_id, 1, {"channel_sizes": sizes, "frames": self.encoding})
+
+    def _has_value(self):
+        return self._current_frame is not None
+
     def __init__(
         self,
         resolution: Tuple[int, int],
@@ -185,7 +190,7 @@ class Camera(BaseInput):
             return
         
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
             
             # Create ImageFrameProperties using the correct API
             # Note: The attribute is 'channel_layout', not 'color_channel_layout'
@@ -208,13 +213,13 @@ class Camera(BaseInput):
                 )
         except ImportError as e:
             raise ImportError(
-                "feagi_rust_py_libs required for Camera input"
+                "feagi_python_ffi required for Camera input"
             ) from e
         except AttributeError as e:
             # Re-raise with more context
             raise AttributeError(
                 f"Failed to initialize ImageFrameProperties: {e}\n"
-                f"This may indicate a version mismatch with feagi_rust_py_libs."
+                f"This may indicate a version mismatch with feagi_python_ffi."
             ) from e
     
     def _register_with_cache(self, cache, group_id: int):
@@ -235,11 +240,11 @@ class Camera(BaseInput):
         if method_name is None:
             raise AttributeError(
                 "ConnectorAgent missing segmented vision registration method.\n"
-                "The simple_vision registration method is not exposed in rust-py-libs.\n"
+                "The simple_vision registration method is not exposed in feagi-python-ffi.\n"
                 "Using segmented_vision_register as alternative."
             )
         
-        import feagi_rust_py_libs as frpl
+        import feagi_python_ffi as frpl
         cc_desc = frpl.connector_core.data_types.descriptors
         cc_data_types = frpl.connector_core.data_types
         
@@ -298,7 +303,7 @@ class Camera(BaseInput):
             raise AttributeError(
                 f"ImageFrameProperties object has no attribute 'channel_layout'. "
                 f"Available attributes: {available_attrs}. "
-                f"This may indicate a version mismatch with feagi_rust_py_libs."
+                f"This may indicate a version mismatch with feagi_python_ffi."
             )
         
         channel_layout = self._properties.channel_layout
@@ -321,9 +326,9 @@ class Camera(BaseInput):
             modulation_pct = pct(1.0)
             gaze = cc_data_types.GazeProperties(eccentricity_xy, modulation_pct)
         except AttributeError:
-            # GazeProperties not exposed - needs to be added to rust-py-libs lib.rs
+            # GazeProperties not exposed - needs to be added to feagi-python-ffi lib.rs
             raise AttributeError(
-                "GazeProperties is not available in rust-py-libs.\n"
+                "GazeProperties is not available in feagi-python-ffi.\n"
                 "It exists in the Rust code but needs to be registered in lib.rs:\n"
                 "add_python_class!(py, m, \"connector_core.data_types\", "
                 "feagi_connector_core::data_types::PyGazeProperties);"
@@ -410,7 +415,7 @@ class Camera(BaseInput):
             return  # No frame to write yet
         
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
             
             # Convert NumPy to Rust ImageFrame (optimized for performance)
             # NumPy arrays are in (height, width, channels) format
@@ -436,8 +441,8 @@ class Camera(BaseInput):
             
             # Performance logging removed for hot path
         except ImportError as e:
-            logger.error("[FAIL] [CAMERA] feagi_rust_py_libs import failed", exc_info=True)
-            raise ImportError("feagi_rust_py_libs required") from e
+            logger.error("[FAIL] [CAMERA] feagi_python_ffi import failed", exc_info=True)
+            raise ImportError("feagi_python_ffi required") from e
         except Exception as e:
             logger.error(f"[FAIL] [CAMERA] Error writing frame to cache: {e}", exc_info=True)
             raise
@@ -452,7 +457,7 @@ class Camera(BaseInput):
             modulation: Size of focus area (0.0 to 1.0)
         """
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
             from feagi.pns import brain_input
             cc_data_types = frpl.connector_core.data_types
             stage_props = frpl.connector_core.data_pipeline.stage_properties
@@ -528,7 +533,7 @@ class Camera(BaseInput):
                     )
                     logger.info(f"[OK] [CAMERA] Updated gaze: eccentricity=({eccentricity_x:.2f}, {eccentricity_y:.2f}), modulation={modulation:.2f}")
                 else:
-                    logger.warning("[WARN] [CAMERA] Gaze update methods not available. Update methods may need to be enabled in rust-py-libs.")
+                    logger.warning("[WARN] [CAMERA] Gaze update methods not available. Update methods may need to be enabled in feagi-python-ffi.")
         except Exception as e:
             logger.error(f"[FAIL] [CAMERA] Error updating gaze: {e}", exc_info=True)
             # Don't raise - allow streaming to continue even if gaze update fails
@@ -541,7 +546,7 @@ class Camera(BaseInput):
             threshold: Minimum pixel difference to be considered changed (0-255)
         """
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
             from feagi.pns import brain_input
             cc_data_types = frpl.connector_core.data_types
             stage_props = frpl.connector_core.data_pipeline.stage_properties
@@ -618,7 +623,7 @@ class Camera(BaseInput):
             brightness: Brightness offset (-255 to 255), 0 = no change
         """
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
             from feagi.pns import brain_input
             stage_props = frpl.connector_core.data_pipeline.stage_properties
             
@@ -683,7 +688,7 @@ class Camera(BaseInput):
             contrast: Contrast multiplier (0.0 to 2.0), 1.0 = no change
         """
         try:
-            import feagi_rust_py_libs as frpl
+            import feagi_python_ffi as frpl
             from feagi.pns import brain_input
             stage_props = frpl.connector_core.data_pipeline.stage_properties
             

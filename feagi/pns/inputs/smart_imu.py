@@ -1,7 +1,7 @@
 """
 Smart IMU (orientation quaternion) sensory input.
 
-Maps to Rust ``sensor_SmartIMU_register`` / ``sensor_smart_i_m_u_write``.
+The sensor is FEAGI's ``SmartImu``.
 Quaternion convention for writes: ``(w, x, y, z)`` unit quaternion with each
 component in ``[-1, 1]``, consistent with ``BrainOutput.write_sensor_smart_imu``.
 """
@@ -53,63 +53,21 @@ class SmartImu(BaseInput):
         normed = _normalize_quaternion_xyzw(float(x), float(y), float(z), float(w))
         self._quat_wxyz = normed
 
+    def _unit_spec(self, group_id: int):
+        from feagi.pns.session import SENSOR, UnitSpec
+
+        channels = max(1, self.channel_index + 1)
+        return UnitSpec(SENSOR, "SmartImu", group_id, channels, {"depth": 10})
+
     def _register_with_cache(self, cache: object, group_id: int) -> None:
-        import feagi_rust_py_libs as frpl
+        """Nothing to prepare: the values go straight to the agent."""
 
-        frame_enum = frpl.data_structures.genomic.cortical_area.FrameChangeHandling
-        frame = frame_enum.Absolute()
-        positioning_enum = (
-            frpl.data_structures.genomic.cortical_area.PercentageNeuronPositioning
-        )
-        positioning = positioning_enum.Linear()
-        n_ch = max(1, int(self.channel_index) + 1)
-        register_method = None
-        for name in ("sensor_SmartIMU_register", "sensor_smart_i_m_u_register"):
-            if hasattr(cache, name):
-                register_method = getattr(cache, name)
-                break
-        if register_method is None:
-            raise AttributeError(
-                "ConnectorAgent missing SmartIMU registration "
-                "(expected sensor_SmartIMU_register or sensor_smart_i_m_u_register)",
-            )
-        register_method(
-            group=group_id,
-            number_channels=n_ch,
-            frame_change_handling=frame,
-            z_neuron_resolution=10,
-            percentage_neuron_positioning=positioning,
-        )
-
-    def _write_to_cache(self, cache: object) -> None:
+    def _write_to_cache(self, session: object) -> None:
         if self._quat_wxyz is None:
             return
-        w, x, y, z = self._quat_wxyz
-        import feagi_rust_py_libs as frpl
+        from feagi.pns.session import SENSOR
 
-        dt = frpl.connector_core.data_types
-        sp = dt.SignedPercentage
-        qudata = dt.SignedPercentage4D(
-            sp.new_from_m1_1(float(w)),
-            sp.new_from_m1_1(float(x)),
-            sp.new_from_m1_1(float(y)),
-            sp.new_from_m1_1(float(z)),
-        )
-        write_method = None
-        for name in ("sensor_smart_i_m_u_write", "sensor_SmartIMU_write"):
-            if hasattr(cache, name):
-                write_method = getattr(cache, name)
-                break
-        if write_method is None:
-            raise AttributeError(
-                "ConnectorAgent missing SmartIMU write "
-                "(expected sensor_smart_i_m_u_write)",
-            )
-        write_method(
-            group=self.group_id,
-            channel_index=int(self.channel_index),
-            data=qudata,
-        )
+        session.set_sensor((SENSOR, "SmartImu", self.group_id), 0, self.channel_index, list(self._quat_wxyz))
 
 
 def _normalize_quaternion_xyzw(

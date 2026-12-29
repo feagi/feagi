@@ -18,10 +18,10 @@ Main modules:
 - feagi.cli: Command-line tools
 """
 
-__version__ = "2.6.29"
+__version__ = "3.0.0"
 
 # Import key classes for convenience, but keep optional dependencies lazy so
-# `import feagi` does not require platform-specific extras (e.g., pyserial).
+# `import feagi` does not require platform-specific extras.
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -63,5 +63,5 @@ def check_rust_sdk():
         print("[OK] FEAGI Rust SDK is available")
     except Exception:
         print("[WARN]  FEAGI Rust SDK not installed")
-        print("   Install with: pip install feagi_rust_py_libs")
+        print("   Install with: pip install feagi_python_ffi")
 

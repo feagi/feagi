@@ -8,8 +8,11 @@ import subprocess
 import time
 import logging
 import os
+from collections import deque
 from pathlib import Path
 from typing import Optional
+
+from feagi._messages import CONNECTOME_LOAD_MESSAGE
 
 logger = logging.getLogger("feagi.engine")
 
@@ -52,16 +55,6 @@ class FeagiEngine:
         # Do work...
         
         engine.stop()
-        
-        # Or resume from a trained connectome
-        engine = FeagiEngine()
-        engine.load_config("feagi_configuration.toml")
-        engine.load_connectome("trained_brain.connectome")
-        engine.start()
-        
-        # Do work...
-        
-        engine.stop()
     """
     
     def __init__(
@@ -83,12 +76,13 @@ class FeagiEngine:
         self.config: Optional[dict[str, object]] = None
         self.genome_path: Optional[Path] = None
         self.connectome_path: Optional[Path] = None
+        #: The files that take what FEAGI prints, of the last start
+        self.log_path: Optional[Path] = None
+        self.error_log_path: Optional[Path] = None
         
         # Runtime info
         self.host = "localhost"
         self.rest_port = 8000
-        self.sensory_port = 5558
-        self.motor_port = 5564
         
         # Auto-detect FEAGI executable if not provided
         if self.feagi_path is None:
@@ -229,7 +223,7 @@ class FeagiEngine:
         Returns:
             Self for chaining
         """
-        from feagi.config import ensure_default_config
+        from feagi.config import ensure_default_config, network_settings
         
         # Use default config if none specified
         if config_path is None:
@@ -249,13 +243,8 @@ class FeagiEngine:
             config = toml.load(self.config_path)
             self.config = config
             
-            # Extract ports if available
-            if "api" in config:
-                self.rest_port = config["api"].get("port", 8000)
-            
-            if "pns" in config:
-                self.sensory_port = config["pns"].get("sensory_port", 5558)
-                self.motor_port = config["pns"].get("motor_port", 5564)
+            # Where the health check asks
+            self.host, self.rest_port, _, _ = network_settings(config)
         except Exception as e:
             logger.warning(f"Could not parse config for ports: {e}")
         
@@ -276,8 +265,7 @@ class FeagiEngine:
             Self for chaining
         
         Note:
-            Use load_genome() for starting with a fresh neural structure.
-            Use load_connectome() for loading a trained/saved state.
+            FEAGI can't load a connectome yet, so a genome is the way to start.
         """
         from feagi.paths import get_feagi_paths
         from feagi.genome import GENOME_ARTIFACT_EXTENSION
@@ -314,61 +302,13 @@ class FeagiEngine:
     
     def load_connectome(self, connectome_path: str) -> 'FeagiEngine':
         """
-        Load connectome file (trained neural state)
-        
-        Args:
-            connectome_path: Path to a `.connectome` artifact. Can be:
-                - Absolute path: /path/to/trained.connectome
-                - Relative path: ./trained.connectome (uses current directory)
-                - Filename only: trained.connectome (searches the default
-                  connectome directory)
-        
-        Returns:
-            Self for chaining
-        
-        Note:
-            Connectomes represent trained/learned neural states.
-            Use load_connectome() to resume from a saved state.
-            Use load_genome() to start fresh with initial structure.
+        Not available: FEAGI can't load a connectome yet. Use load_genome() to load the brain's design. It doesn't
+        bring back what the brain learned.
+
+        Raises:
+            NotImplementedError: Always.
         """
-        from feagi.connectome import CONNECTOME_ARTIFACT_EXTENSION
-        from feagi.paths import get_feagi_paths
-        
-        paths = get_feagi_paths()
-        
-        # Resolve path: if just a filename, look in connectomes directory
-        connectome_path_obj = Path(connectome_path)
-        if connectome_path_obj.suffix.lower() != CONNECTOME_ARTIFACT_EXTENSION:
-            raise ValueError(
-                "Connectome files must use the .connectome extension"
-            )
-        is_bare_file_name = (
-            not connectome_path_obj.is_absolute()
-            and "/" not in connectome_path
-            and "\\" not in connectome_path
-        )
-        if is_bare_file_name:
-            # Just a filename, try connectomes directory
-            self.connectome_path = paths.resolve_path(
-                connectome_path, "connectome"
-            )
-        else:
-            self.connectome_path = Path(connectome_path)
-        
-        if not self.connectome_path.exists():
-            raise FileNotFoundError(
-                f"Connectome file not found: {connectome_path}"
-            )
-        
-        # Clear genome if connectome is loaded (mutually exclusive)
-        if self.genome_path:
-            logger.warning(
-                "Connectome loaded - clearing previously loaded genome"
-            )
-            self.genome_path = None
-        
-        logger.info(f"Loaded connectome: {self.connectome_path}")
-        return self
+        raise NotImplementedError(CONNECTOME_LOAD_MESSAGE)
     
     def start(
         self, wait_for_ready: bool = True, timeout: float = 60.0
@@ -424,51 +364,35 @@ class FeagiEngine:
             )
             
             if detach:
-                # Detached mode for CLI: redirect to log files
+                # Detached mode for CLI
                 logger.info("Starting FEAGI in detached/daemon mode")
-                from feagi.paths import get_feagi_paths
-                paths = get_feagi_paths()
-                log_dir = paths.create_log_run_dir(
-                    component="feagi", retention=10
-                )
-                
-                log_file = log_dir / "feagi.log"
-                error_file = log_dir / "feagi_error.log"
-                
-                # Use low-level file descriptors that persist
-                stdout_fd = os.open(
-                    str(log_file),
-                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-                    0o644
-                )
-                stderr_fd = os.open(
-                    str(error_file),
-                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-                    0o644
-                )
-                detached_options = _build_detached_spawn_options()
+                spawn_options = _build_detached_spawn_options()
+            else:
+                spawn_options = {}
+
+            # Output goes to files. A pipe that nothing reads would fill up,
+            # and FEAGI would stop serving programs
+            from feagi.paths import get_feagi_paths
+            log_dir = get_feagi_paths().create_log_run_dir(
+                component="feagi", retention=10
+            )
+            self.log_path = log_dir / "feagi.log"
+            self.error_log_path = log_dir / "feagi_error.log"
+
+            # FEAGI gets its own handles; the ones here are closed again
+            with open(self.log_path, "wb") as out, open(self.error_log_path, "wb") as err:
                 self.process = subprocess.Popen(
                     cmd,
                     cwd=self.working_dir,
                     env=env,
-                    stdout=stdout_fd,
-                    stderr=stderr_fd,
-                    **detached_options,
+                    stdout=out,
+                    stderr=err,
+                    **spawn_options,
                 )
-                
+
+            if detach:
                 # Mark as daemon mode to prevent __del__ from stopping it
                 self._daemon_mode = True
-            else:
-                # Normal mode: capture output for monitoring
-                self.process = subprocess.Popen(
-                    cmd,
-                    cwd=self.working_dir,
-                    env=env,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    bufsize=1,  # Line buffered
-                )
             
             logger.info(f"[OK] FEAGI started (PID: {self.process.pid})")
             
@@ -522,10 +446,9 @@ class FeagiEngine:
             if self.process and self.process.poll() is not None:
                 logger.error("FEAGI process terminated unexpectedly")
                 # Print stderr
-                if self.process.stderr:
-                    stderr = self.process.stderr.read()
-                    if stderr:
-                        logger.error(f"FEAGI stderr:\n{stderr}")
+                stderr = self._last_lines(self.error_log_path, 50)
+                if stderr:
+                    logger.error(f"FEAGI stderr:\n{stderr}")
                 return False
             
             # Try REST API
@@ -600,13 +523,20 @@ class FeagiEngine:
             lines: Number of lines to retrieve
         
         Returns:
-            Log output as string
+            The last lines FEAGI printed, or "" if there is no log. Error
+            output is in ``error_log_path``.
         """
-        if self.process is None or self.process.stdout is None:
+        return self._last_lines(self.log_path, lines)
+
+    @staticmethod
+    def _last_lines(path: Optional[Path], lines: int) -> str:
+        if path is None:
             return ""
-        
-        # TODO: Implement log tailing
-        return "Log retrieval not yet implemented"
+        try:
+            with open(path, encoding="utf-8", errors="replace") as log:
+                return "".join(deque(log, maxlen=max(lines, 0)))
+        except FileNotFoundError:
+            return ""
     
     def __enter__(self):
         """Context manager entry"""

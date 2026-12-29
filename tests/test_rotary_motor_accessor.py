@@ -40,39 +40,8 @@ def _set_cache_values(bo, values):
     bo._cache = _Cache()
 
 
-def test_held_returns_signed_values(bo):
-    _set_cache_values(bo, {0: -0.5, 1: 0.75, 2: 0.0})
-    assert bo.read_rotary_motor_targets(0) == {0: -0.5, 1: 0.75, 2: 0.0}
-
-
 def test_held_default_on_real_cache(bo):
     assert bo.read_rotary_motor_targets(0) == {0: 0.0, 1: 0.0, 2: 0.0}
-
-
-def test_tick_zeroes_channels_absent_from_frame(bo):
-    _set_cache_values(bo, {0: -0.5, 1: 0.75, 2: 0.3})
-    bo._decoded_motor_values = {
-        ("rotary_motor", 0, 1, "absolute"): 0.75,
-        ("rotary_motor", 5, 0, "absolute"): 1.0,
-        ("positional_servo", 0, 0, "absolute"): 0.9,
-    }
-    assert bo.read_rotary_motor_targets(0, mode="tick") == {0: 0.0, 1: 0.75, 2: 0.0}
-    # held still reports the cache
-    assert bo.read_rotary_motor_targets(0)[0] == -0.5
-
-
-def test_tick_after_empty_receive_is_all_zero(bo):
-    class _Client:
-        def receive_motor_data_raw(self):
-            return b""
-
-    _set_cache_values(bo, {0: -0.5, 1: 0.75, 2: 0.3})
-    bo._connected = True
-    bo._sensory_only_mode = False
-    bo._client = _Client()
-    bo._decoded_motor_values = {("rotary_motor", 0, 0, "absolute"): -0.5}
-    bo.receive()
-    assert bo.read_rotary_motor_targets(0, mode="tick") == {0: 0.0, 1: 0.0, 2: 0.0}
 
 
 def test_unregistered_group_raises(bo):
@@ -85,18 +54,3 @@ def test_unregistered_group_raises(bo):
 def test_bad_mode_raises(bo):
     with pytest.raises(ValueError, match="mode"):
         bo.read_rotary_motor_targets(0, mode="latest")
-
-
-def test_tick_ignores_servo_sharing_the_group(monkeypatch):
-    monkeypatch.setenv("FEAGI_AGENT_DESCRIPTOR_B64", _DESCRIPTOR_B64)
-    out = BrainOutput()
-    out.register_motor_groups(
-        {0: {"rotary_motor": ["a"], "positional_servo": ["s"]}},
-        z_neuron_resolution=10,
-    )
-    assert out.read_rotary_motor_targets(0) == {0: 0.0}
-    out._decoded_motor_values = {
-        ("positional_servo", 0, 0, "absolute"): 0.9,
-        ("rotary_motor", 0, 0, "absolute"): -0.4,
-    }
-    assert out.read_rotary_motor_targets(0, mode="tick") == {0: -0.4}

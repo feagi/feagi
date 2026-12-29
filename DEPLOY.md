@@ -273,107 +273,72 @@ feagi init --output ./my_config.toml
 
 ### Configuration File Structure
 
-Default `feagi_configuration.toml`:
+The network and startup settings of the default `feagi_configuration.toml`:
 
 ```toml
 [api]
-host = "127.0.0.1"
-port = 8000
+# The REST API, which Brain Visualizer and other programs use to read and change the brain.
+# Open FEAGI only to a network you trust. Anyone who can reach FEAGI can change the brain or send it false sensor data,
+# and so make a connected embodiment move.
+bind_host = "127.0.0.1"        # Where FEAGI listens. 0.0.0.0 lets other computers connect. Override: FEAGI_API_BIND_HOST
+advertised_host = "127.0.0.1"  # Where other computers reach it. Never 0.0.0.0. Override: FEAGI_API_ADVERTISED_HOST
+port = 8000                    # 1024 to 65535. Override: FEAGI_API_PORT or --api-port
+# FEAGI_API_HOST overrides both hosts at once.
 
-[websocket]
-host = "127.0.0.1"
-visualization_port = 8080
-sensory_port = 5558
-motor_port = 5564
+# Which web pages may use the REST API. Programs always may, and so may pages of this computer.
+#   "this-computer"                 only pages of this computer, such as Brain Visualizer in Studio
+#   ["https://bv.example.com"]      also the pages at these addresses: up to 8, each without a path
+#   "every-page"                    every page. Any website you open could then change the brain
+web_page_access = "this-computer"
 
-[burst_engine]
-# Burst duration in seconds (0.01 = 10ms bursts)
-burst_duration = 0.01
+[zenoh]
+# The Zenoh network. Brain Visualizer receives the brain's activity through it.
+# It has no login: whoever reaches this address can watch the brain and connect an embodiment that sends it sensor data
+# and receives motor data. This can also add cortical areas.
+# Open FEAGI only to a network you trust. Anyone who can reach FEAGI can change the brain or send it false sensor data,
+# and so make a connected embodiment move.
+bind_host = "127.0.0.1"  # Where FEAGI listens. 0.0.0.0 lets other computers connect
+advertised_host = "127.0.0.1"  # The address other computers use to reach FEAGI, for example 192.168.1.20. 127.0.0.1 works only on this computer. Never use 0.0.0.0
+port = 7446              # 1024 to 65535. Brain Visualizer looks for this port unless it is told otherwise
 
-# Maximum bursts to execute (0 = unlimited)
-max_bursts = 0
+[system]
+data_dir = ""  # Saved brains go to cache/.genome below this folder. Empty: .feagi in your home folder. Override: FEAGI_DATA_DIR
 
-# Enable GPU acceleration if available
-gpu_enabled = false
-
-[performance]
-# Number of worker threads for parallel processing
-worker_threads = 4
-
-# Enable performance profiling
-profiling_enabled = false
-
-[logging]
-# Log level: debug, info, warning, error
-level = "info"
-
-# Enable file logging
-file_logging = true
-
-[connectome]
-# Maximum neuron space allocation
-neuron_space = 1000000
-
-# Maximum synapse space allocation
-synapse_space = 10000000
+[timeouts]
+# Timeout settings in seconds
+service_startup = 3.0
 ```
 
 ### Common Configuration Modifications
 
 #### 1. Network Configuration (Docker/Container)
 
-For Docker deployments, bind to all interfaces:
+For Docker deployments, listen on all interfaces and give the address other
+computers use:
 
 ```toml
 [api]
-host = "0.0.0.0"  # Accept connections from any IP
+bind_host = "0.0.0.0"
+advertised_host = "192.168.1.20"  # This computer's address
 port = 8000
+
+[zenoh]
+bind_host = "0.0.0.0"
+advertised_host = "192.168.1.20"
+port = 7446
 ```
+
+Open FEAGI only to a network you trust.
 
 #### 2. Development Configuration (Local Only)
 
-For local development, bind to localhost:
+The default stays on this computer:
 
 ```toml
 [api]
-host = "127.0.0.1"  # Local connections only
+bind_host = "127.0.0.1"
+advertised_host = "127.0.0.1"
 port = 8000
-```
-
-#### 3. Performance Tuning
-
-For large brains or high-throughput scenarios:
-
-```toml
-[burst_engine]
-burst_duration = 0.005  # 5ms bursts (faster)
-
-[performance]
-worker_threads = 8  # More parallel processing
-
-[connectome]
-neuron_space = 10000000     # 10M neurons
-synapse_space = 100000000   # 100M synapses
-```
-
-#### 4. GPU Acceleration
-
-Enable GPU processing (requires compatible hardware):
-
-```toml
-[burst_engine]
-gpu_enabled = true
-```
-
-#### 5. Debug Mode
-
-Enable detailed logging for troubleshooting:
-
-```toml
-[logging]
-level = "debug"
-file_logging = true
-profiling_enabled = true
 ```
 
 ---
@@ -495,18 +460,10 @@ python -m pip install feagi
 
 ### Network Binding (0.0.0.0 vs 127.0.0.1)
 
-By default, FEAGI binds to `127.0.0.1` for local-only development to avoid
-OS firewall prompts and unintentional external access. For container or
-remote client access, bind to all interfaces:
-
-```toml
-[api]
-host = "0.0.0.0"  # Accept connections from any IP
-port = 8000
-
-[websocket]
-host = "0.0.0.0"  # Required for remote BV/agent connections
-```
+By default, FEAGI listens on `127.0.0.1`, so only this computer reaches it.
+For containers or other computers, set `bind_host` and `advertised_host` under
+both `[api]` and `[zenoh]`, as shown under
+[Common Configuration Modifications](#common-configuration-modifications).
 
 When using `0.0.0.0`, ensure your firewall rules allow only the intended
 ports and networks.
@@ -589,110 +546,6 @@ Download the active runtime genome:
 feagi download genome --output current.genome --timeout <SECONDS>
 ```
 
-### Working with Connectomes
-
-#### Saving Trained Brains
-
-Connectomes are binary saved brain states. Download the running state through
-the SDK, using the API URL and request timeout from the active configuration:
-
-```python
-from feagi.connectome import ConnectomeAPI
-
-api = ConnectomeAPI(api_url, timeout=request_timeout)
-api.download_to_file("trained_v1.connectome", mode="full")
-```
-
-The CLI supports both persistence modes:
-
-```bash
-feagi download connectome --mode full --output trained_v1.connectome --timeout <SECONDS>
-feagi download connectome --mode lite --output trained_v1-lite.connectome --timeout <SECONDS>
-```
-
-Move downloaded artifacts to the standard directory for easy access:
-
-**Linux:**
-```bash
-mv trained_v1.connectome ~/FEAGI/connectomes/
-```
-
-**macOS:**
-```bash
-mv trained_v1.connectome ~/Documents/FEAGI/Connectomes/
-```
-
-**Windows (PowerShell):**
-```powershell
-Move-Item .\trained_v1.connectome "$HOME\Documents\FEAGI\Connectomes\"
-```
-
-#### Loading Connectomes
-
-Load by filename:
-
-```python
-from feagi.engine import FeagiEngine
-
-engine = FeagiEngine()
-engine.load_connectome("trained_v1.connectome")  # Auto-resolved
-engine.start()
-```
-
-The equivalent CLI command is:
-
-```bash
-feagi start --connectome trained_v1.connectome
-```
-
-`--genome` and `--connectome` cannot be used together.
-
-### Docker Deployment
-
-For containerized deployment:
-
-**Dockerfile example:**
-```dockerfile
-FROM python:3.10-slim
-
-# Install FEAGI
-RUN pip install feagi[full]
-
-# Initialize environment
-RUN python -c "from feagi.config import init_feagi_environment; init_feagi_environment()"
-
-# Copy your configuration (optional)
-COPY feagi_configuration.toml /root/.feagi/config/
-
-# Expose ports
-EXPOSE 8000 8080 5558 5564
-
-# Start FEAGI
-CMD ["feagi", "start", "--config", "/root/.feagi/config/feagi_configuration.toml", "--genome", "/data/brain.genome"]
-```
-
-**docker-compose.yml example:**
-```yaml
-version: '3.8'
-services:
-  feagi:
-    image: python:3.10-slim
-    command: >
-      bash -c "pip install feagi[full] &&
-               feagi init &&
-               feagi start --genome /data/brain.genome"
-    ports:
-      - "8000:8000"
-      - "8080:8080"
-      - "5558:5558"
-      - "5564:5564"
-    volumes:
-      - ./genomes:/data
-      - feagi-data:/root/.feagi
-volumes:
-  feagi-data:
-```
-
 ### Multi-User / Server Deployment
 
 For server environments with multiple users:
@@ -708,7 +561,7 @@ No conflicts between users.
 - [ ] Initialize FEAGI environment: `feagi init`
 - [ ] Review and customize configuration
 - [ ] Test with sample genome
-- [ ] Configure firewall rules for ports 8000, 8080, 5558, 5564
+- [ ] Configure firewall rules for ports 8000 and 7446
 - [ ] Set up log rotation for `~/.feagi/logs/`
 - [ ] Configure backup for `~/Documents/FEAGI/` (user content)
 - [ ] Document custom configuration for team
@@ -769,13 +622,13 @@ python -m pip install --force-reinstall feagi
 ```bash
 # Linux/macOS
 cat ~/.feagi/config/feagi_configuration.toml
-# Verify [api] and [websocket] sections exist
+# Check the [api] and [zenoh] addresses and ports
 ```
 
 ```powershell
 # Windows PowerShell
 Get-Content "$HOME\.feagi\config\feagi_configuration.toml"
-# Verify [api] and [websocket] sections exist
+# Check the [api] and [zenoh] addresses and ports
 ```
 
 4. **Run with explicit config:**
@@ -787,7 +640,7 @@ feagi start --config ~/.feagi/config/feagi_configuration.toml
 feagi bv start --config ~/.feagi/config/feagi_configuration.toml
 ```
 
-### Genome/Connectome Not Found
+### Genome Not Found
 
 **Problem:** `Genome file not found: my_brain.genome`
 
@@ -875,9 +728,9 @@ ls -la ~/
 
 ## Getting Help
 
-- **Documentation**: [https://github.com/feagi/feagi/tree/main/docs](https://github.com/feagi/feagi/tree/main/docs)
+- **Documentation**: [https://github.com/feagi/feagi/tree/staging/Documentation](https://github.com/feagi/feagi/tree/staging/Documentation)
 - **Discord**: [Join our community](https://discord.BrainsForRobots.com)
-- **Issues**: [GitHub Issues](https://github.com/feagi/feagi-python-sdk/issues)
+- **Issues**: [GitHub Issues](https://github.com/feagi/feagi/issues)
 - **Homepage**: [feagi.org](https://feagi.org)
 
 ---

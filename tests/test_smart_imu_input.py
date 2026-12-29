@@ -2,27 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Tuple
-
 import pytest
 
-pytest.importorskip("feagi_rust_py_libs")
+pytest.importorskip("feagi_python_ffi")
 
+import feagi.pns
+from feagi.pns.brain_input import BrainInput
 from feagi.pns.inputs.smart_imu import SmartImu, _normalize_quaternion_xyzw
-
-
-class _FakeCacheRegister:
-    """Captures SmartIMU register + write calls."""
-
-    def __init__(self) -> None:
-        self.registers: List[Tuple[str, dict[str, Any]]] = []
-        self.writes: List[Tuple[str, dict[str, Any]]] = []
-
-    def sensor_SmartIMU_register(self, **kwargs: Any) -> None:
-        self.registers.append(("sensor_SmartIMU_register", dict(kwargs)))
-
-    def sensor_smart_i_m_u_write(self, **kwargs: Any) -> None:
-        self.writes.append(("sensor_smart_i_m_u_write", dict(kwargs)))
+from feagi.pns.session import SENSOR, Session
 
 
 @pytest.mark.parametrize(
@@ -46,38 +33,35 @@ def test_normalize_quaternion_rejects_zero_norm() -> None:
     assert _normalize_quaternion_xyzw(0.0, 0.0, 0.0, 0.0) is None
 
 
-def test_smart_imu_register_calls_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _FakeCacheRegister()
+@pytest.fixture
+def session(monkeypatch: pytest.MonkeyPatch) -> Session:
+    """``SmartImu.register`` on a ``brain_input`` of its own."""
+    own = Session()
+    monkeypatch.setattr(feagi.pns, "brain_input", BrainInput(own))
+    return own
 
-    def fake_register_input(inp: SmartImu, group_id: int | None = None) -> None:
-        gid = 7 if group_id is None else int(group_id)
-        inp._register_with_cache(fake, gid)
-        inp._mark_registered(gid)
 
-    monkeypatch.setattr(
-        "feagi.pns.brain_input.brain_input.register_input",
-        fake_register_input,
-    )
+def _spec(session: Session, group: int):
+    return session.unit((SENSOR, "SmartImu", group))
 
+
+def test_smart_imu_register_adds_the_unit(session: Session) -> None:
     SmartImu.register(group_id=7, channel_index=0)
-    assert len(fake.registers) == 1
-    assert fake.registers[0][1]["group"] == 7
-    assert fake.registers[0][1]["number_channels"] == 1
+    assert _spec(session, 7).channels == 1
 
 
-def test_smart_imu_channel_index_expands_number_channels(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _FakeCacheRegister()
+@pytest.mark.parametrize("order", [(2,), (0, 2), (2, 0)])
+def test_smart_imu_keeps_the_highest_channel(session: Session, order: tuple) -> None:
+    for channel in order:
+        SmartImu.register(group_id=3, channel_index=channel)
+    assert _spec(session, 3).channels == 3
 
-    def fake_register_input(inp: SmartImu, group_id: int | None = None) -> None:
-        gid = int(group_id) if group_id is not None else 0
-        inp._register_with_cache(fake, gid)
-        inp._mark_registered(gid)
 
-    monkeypatch.setattr(
-        "feagi.pns.brain_input.brain_input.register_input",
-        fake_register_input,
-    )
+def test_while_connected_a_covered_channel_is_taken_and_a_new_one_refused(session: Session) -> None:
     SmartImu.register(group_id=3, channel_index=2)
-    assert fake.registers[0][1]["number_channels"] == 3
+    session._agent = object()  # Registered with FEAGI
+
+    SmartImu.register(group_id=3, channel_index=0)
+    with pytest.raises(RuntimeError):
+        SmartImu.register(group_id=3, channel_index=3)
+    assert _spec(session, 3).channels == 3

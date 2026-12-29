@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "feagi-core"
-version = "2.6.29"
+version = "3.0.0"
 description = "Core SDK for building FEAGI agents, controlling the neural engine, and creating marketplace packages (without Brain Visualizer)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,18 +28,17 @@ dependencies = [
     "aiohttp>=3.9.0",
     "toml>=0.10.2",
     "requests>=2.31.0",
-    "feagi-rust-py-libs==0.0.134",
-    "pyserial>=3.5",  # For ESP32 serial communication
+    "feagi-python-ffi==0.1.0",
 ]
 
 [project.optional-dependencies]
 bv = [
-    "feagi-bv==2.16.0",
-    "feagi-bv-linux==2.16.0 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "feagi-bv-linux-arm64==2.16.0 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-    "feagi-bv-macos-arm64==2.16.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "feagi-bv-macos-x86_64==2.16.0 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-    "feagi-bv-windows==2.16.0 ; sys_platform == 'win32'",
+    "feagi-bv==3.0.0b1",
+    "feagi-bv-linux==3.0.0b1 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "feagi-bv-linux-arm64==3.0.0b1 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "feagi-bv-macos-arm64==3.0.0b1 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "feagi-bv-macos-x86_64==3.0.0b1 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "feagi-bv-windows==3.0.0b1 ; sys_platform == 'win32'",
 ]
 video = [
     "opencv-python>=4.9.0",
@@ -73,12 +72,12 @@ docs = [
     "mkdocstrings-python>=1.0.0",
 ]
 full = [
-    "feagi-bv==2.16.0",
-    "feagi-bv-linux==2.16.0 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "feagi-bv-linux-arm64==2.16.0 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-    "feagi-bv-macos-arm64==2.16.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "feagi-bv-macos-x86_64==2.16.0 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-    "feagi-bv-windows==2.16.0 ; sys_platform == 'win32'",
+    "feagi-bv==3.0.0b1",
+    "feagi-bv-linux==3.0.0b1 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "feagi-bv-linux-arm64==3.0.0b1 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "feagi-bv-macos-arm64==3.0.0b1 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "feagi-bv-macos-x86_64==3.0.0b1 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "feagi-bv-windows==3.0.0b1 ; sys_platform == 'win32'",
     "opencv-python>=4.9.0",
     "bleak>=0.21.0",
     "websockets>=12.0",
@@ -88,7 +87,7 @@ full = [
 "Homepage" = "https://www.neuraville.com/feagi"
 "Source" = "https://github.com/feagi/feagi"
 "Bug Tracker" = "https://github.com/feagi/feagi/issues"
-"Documentation" = "https://github.com/feagi/feagi/tree/staging/docs"
+"Documentation" = "https://github.com/feagi/feagi/tree/staging/Documentation"
 
 [project.scripts]
 feagi = "feagi.cli:main"

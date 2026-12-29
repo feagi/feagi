@@ -1,26 +1,19 @@
-# Servo Motor Example
+# Servo motor example
 
-Demonstrates ServoMotor usage with FEAGI for positional control:
+The brain moves three servos: head (0 to 180 degrees), arm (0 to 270) and tilt (-90 to 90).
 
-- Registering multiple servos with different ranges (0-180, 0-270, -90 to +90 deg)
-- Connecting to FEAGI via ZMQ
-- Reading servo angles in the main loop and applying to hardware
-
-## Requirements
-
-- Python 3.10+
-- See `requirements.txt` in this folder.
-
-## Configuration
-
-Connection uses environment variables. Required: `FEAGI_AGENT_DESCRIPTOR_B64`, `FEAGI_HOST`, `FEAGI_REGISTRATION_PORT`, `FEAGI_SENSORY_PORT`, `FEAGI_MOTOR_PORT`, `FEAGI_CONNECTION_TIMEOUT_MS`, `FEAGI_REGISTRATION_RETRIES`, `FEAGI_HEARTBEAT_INTERVAL_S`.
+You need Python 3.10 or newer and the packages in `requirements.txt`.
 
 ## Run
 
-From this folder (venv activated, env set):
+1. Start FEAGI.
+2. In `example_servo_motor.py`, set `START_ANGLES` to where your servos are now. A wrong value makes a servo jump.
+3. Put your hardware code in `set_servo()`.
+4. Run `python example_servo_motor.py`.
+5. Check the servos, then press Enter. Only then may the brain move them.
 
-```bash
-python example_servo_motor.py
-```
+After a short gap the brain goes on moving the servos. If FEAGI was restarted, the program asks you again.
 
-FEAGI must be running; motor output port (e.g. 5564) must be accessible.
+A new motor area stays silent until you wire it in the brain. To do that, open Brain Visualizer with `feagi bv start` and connect a brain area to the motor area. It comes with `pip install feagi`. Until then the servos don't move.
+
+If FEAGI runs on another computer, set `FEAGI_HOST`, and `FEAGI_PORT` if it isn't 7446. On that computer, set `bind_host` and `advertised_host` under `[api]` and `[zenoh]` in FEAGI's configuration. Open FEAGI only to a network you trust.

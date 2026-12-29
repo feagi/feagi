@@ -1,99 +1,33 @@
 """
 FEAGI Peripheral Nervous System (PNS)
 
-Simple, intuitive API for sensorimotor operations.
+- brain_input: sensors written as input objects (Camera, SmartImu, Infrared)
+- brain_output: motors, and sensor values written one by one
+- outputs: ServoMotor, RotaryMotor
 
-The PNS layer provides:
-- brain_input: Global input manager (send sensory data to FEAGI)
-- brain_output: Global output manager (receive motor commands from FEAGI)
-- inputs: All data sources (Camera, Infrared, NumericStream, etc.)
-- outputs: All data targets (ServoMotor, RotaryMotor, NumericStream, etc.)
+A body moves only after ``brain_output.allow_motion()``, which a person decides.
 
-Example - Robotics:
-    from feagi.pns.inputs import Camera, Infrared
-    from feagi.pns.outputs import ServoMotor, RotaryMotor
-    from feagi.pns import brain_input, brain_output
-    
-    # Register devices
-    camera = Camera.register(resolution=(1920, 1080))
-    infrared = Infrared.register()
+Example:
+    from feagi.pns import brain_output
+    from feagi.pns.outputs import ServoMotor
+
+    brain_output.configure(feagi_host="localhost", agent_name="servo_sweep")
     servo = ServoMotor.register(range=(0, 180))
-    motor = RotaryMotor.register()
-    
-    # Configure (see examples/simple_robot for full usage)
-    agent_id = "..."  # from FEAGI_AGENT_DESCRIPTOR_B64
-    brain_input.configure(
-        feagi_host="localhost",
-        feagi_port=5558,
-        motor_port=5564,
-        transport="zmq",
-        api_port=8000,
-        feagi_http_timeout_s=10.0,
-        heartbeat_interval_s=5.0,
-        heartbeat_join_timeout_s=2.0,
-    )
-    brain_output.configure(
-        agent_id=agent_id,
-        feagi_host="localhost",
-        feagi_registration_port=30001,
-        feagi_sensory_port=5558,
-        feagi_motor_port=5564,
-        transport="zmq",
-        feagi_connection_timeout_ms=5000,
-        feagi_registration_retries=3,
-        feagi_heartbeat_interval_s=5.0,
-    )
-    brain_input.connect()
     brain_output.connect()
-    
-    # Main loop
+    brain_output.set_servo_start_positions({(0, 0): 90.0})
+    input("Press Enter to let the brain move the body")
+    brain_output.allow_motion()
     while True:
-        camera.set_frame(frame)
-        infrared.set_distance(distance)
-        brain_input.send()
-        
         brain_output.receive()
-        servo_angle = servo.get_angle()
-        motor_speed = motor.get_speed()
-
-Example - Language Learning:
-    from feagi.pns.inputs import TextStream as TextInput
-    from feagi.pns.outputs import TextStream as TextOutput
-    from feagi.pns import brain_input, brain_output
-    
-    text_in = TextInput.register(max_length=100)
-    text_out = TextOutput.register(max_length=100)
-    
-    agent_id = "..."  # from FEAGI_AGENT_DESCRIPTOR_B64
-    # Configure (same params as Robotics example)
-    brain_input.configure(
-        feagi_host="localhost", feagi_port=5558, motor_port=5564,
-        transport="zmq", api_port=8000, feagi_http_timeout_s=10.0,
-        heartbeat_interval_s=5.0, heartbeat_join_timeout_s=2.0,
-    )
-    brain_output.configure(
-        agent_id=agent_id, feagi_host="localhost",
-        feagi_registration_port=30001, feagi_sensory_port=5558,
-        feagi_motor_port=5564, transport="zmq",
-        feagi_connection_timeout_ms=5000, feagi_registration_retries=3,
-        feagi_heartbeat_interval_s=5.0,
-    )
-    brain_input.connect()
-    brain_output.connect()
-    
-    while True:
-        text_in.set_text(input_text)
-        brain_input.send()
-        
-        brain_output.receive()
-        generated_text = text_out.get_text()
-"""
+        angle = servo.get_angle()
+        if angle is not None:  # None: the brain commands nothing
+            print(angle)  # here: move your hardware
+    """
 
 # Global singletons and helpers
 from feagi.pns.brain_input import (
     brain_input,
     decode_cortical_id_to_subtype,
-    register_cortical_areas_with_cache,
 )
 from feagi.pns.brain_output import brain_output
 
@@ -104,7 +38,7 @@ from feagi.pns import outputs
 # Client for agent integration
 from feagi.pns.client import FeagiAgentClient, AgentType
 
-# Health-monitoring + reconnect primitives (delegate to feagi-agent Rust core)
+# Health-monitoring + reconnect primitives (health is read over HTTP)
 from feagi.pns.health_monitor import (
     FeagiHealthMonitor,
     FeagiHealthMonitorTickResult,
@@ -115,8 +49,8 @@ from feagi.pns.health_monitor import (
 )
 
 # Also export common classes directly
-from feagi.pns.inputs import Camera, NumericStream as NumericInput, Infrared, SmartImu
-from feagi.pns.outputs import ServoMotor, RotaryMotor, NumericStream as NumericOutput
+from feagi.pns.inputs import Camera, Infrared, SmartImu
+from feagi.pns.outputs import SPEED_BY_CONTROLLER, ServoMotor, RotaryMotor
 
 __all__ = [
     # Global singletons
@@ -124,11 +58,10 @@ __all__ = [
     "brain_output",
     # Cortical cache helpers
     "decode_cortical_id_to_subtype",
-    "register_cortical_areas_with_cache",
     # Client
     "FeagiAgentClient",
     "AgentType",
-    # Health monitor / reconnect (Rust-backed)
+    # Health monitor / reconnect
     "FeagiHealthMonitor",
     "FeagiHealthMonitorTickResult",
     "FeagiReconnectDecision",
@@ -140,11 +73,10 @@ __all__ = [
     "outputs",
     # Common inputs
     "Camera",
-    "NumericInput",
     "Infrared",
     "SmartImu",
     # Common outputs
     "ServoMotor",
+    "SPEED_BY_CONTROLLER",
     "RotaryMotor",
-    "NumericOutput",
 ]

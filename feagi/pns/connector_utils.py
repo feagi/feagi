@@ -13,13 +13,13 @@ from typing import Union
 logger = logging.getLogger(__name__)
 
 try:
-    from feagi_rust_py_libs import connector_core
+    from feagi_python_ffi import connector_core
     PyConnectorAgent = connector_core.ConnectorAgent
     RUST_AVAILABLE = True
 except ImportError:
     PyConnectorAgent = None
     RUST_AVAILABLE = False
-    logger.warning("feagi_rust_py_libs not available - connector utilities disabled")
+    logger.warning("feagi_python_ffi not available - connector utilities disabled")
 
 
 def load_capabilities_from_file(agent: 'PyConnectorAgent', filepath: Union[str, Path]) -> None:
@@ -44,7 +44,7 @@ def load_capabilities_from_file(agent: 'PyConnectorAgent', filepath: Union[str, 
         >>> load_capabilities_from_file(agent, "capabilities.json")
     """
     if not RUST_AVAILABLE:
-        raise RuntimeError("feagi_rust_py_libs not available")
+        raise RuntimeError("feagi_python_ffi not available")
     
     filepath = Path(filepath)
     if not filepath.exists():
@@ -97,7 +97,7 @@ def export_capabilities_to_file(agent: 'PyConnectorAgent', filepath: Union[str, 
         >>> export_capabilities_to_file(agent, "capabilities.json")
     """
     if not RUST_AVAILABLE:
-        raise RuntimeError("feagi_rust_py_libs not available")
+        raise RuntimeError("feagi_python_ffi not available")
     
     filepath = Path(filepath)
     logger.info(f"💾 Exporting capabilities to: {filepath}")

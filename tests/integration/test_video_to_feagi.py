@@ -9,7 +9,7 @@ This test demonstrates the complete flow:
 
 Requirements:
 - FEAGI running on localhost (or use feagi.engine when Phase 2 is complete)
-- feagi_rust_py_libs installed
+- feagi_python_ffi installed
 - opencv-python installed
 - Video file at examples/vt_all.mov
 
@@ -63,9 +63,6 @@ class TestVideoToFEAGI:
         possible_paths = [
             Path(__file__).parent.parent.parent / "examples" / "vt_all.mov",
             Path.cwd() / "examples" / "vt_all.mov",
-            Path(
-                "/Users/nadji/code/FEAGI-2.0/feagi-python-sdk/examples/vt_all.mov"
-            ),
         ]
         
         for path in possible_paths:
@@ -111,7 +108,6 @@ class TestVideoToFEAGI:
             Path.cwd(),
             Path(__file__).parent.parent.parent,
             Path(__file__).parent.parent.parent / "feagi-core",
-            Path("/Users/nadji/code/FEAGI-2.0/feagi-core"),
         ]
         
         for directory in possible_dirs:

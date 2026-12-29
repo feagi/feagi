@@ -8,25 +8,26 @@ is managed separately by the user.
 Example:
     from feagi.engine import FeagiEngine
     from feagi.agent import VideoStreamAgent
-    
+
     # User manages FEAGI lifecycle
     engine = FeagiEngine()
-    engine.load_config("feagi_configuration.toml")
+    engine.load_config()  # the default config
     engine.start()
-    
+
     # Agent handles ONLY video streaming
-    with VideoStreamAgent("video.mp4") as agent:
+    feagi = {"feagi_host": "127.0.0.1"}
+    with VideoStreamAgent("video.mp4", connection_params=feagi) as agent:
         frames_sent = agent.run()
-    
-    engine.stop()
-    
+
     # Or use as generator for motor control
-    with VideoStreamAgent("video.mp4") as agent:
+    with VideoStreamAgent("video.mp4", connection_params=feagi) as agent:
         for frame_num, frame_data in agent.stream():
             # Process vision
             # Send motor commands
             # Full control
             pass
+
+    engine.stop()
 """
 
 import time
@@ -38,6 +39,8 @@ import numpy as np
 from feagi.agent.base import BaseAgent
 from feagi.pns.inputs import Camera
 from feagi.pns import brain_input
+from feagi.pns.client import _name_of_id
+from feagi.pns.session import DEFAULT_FEAGI_PORT, agent_name_of
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +93,7 @@ class VideoStreamAgent(BaseAgent):
             agent_id: Unique agent identifier (default: "video_stream_agent")
             feagi_host: FEAGI hostname (default: "localhost")
             connection_params: Optional dict passed to start() in context manager.
-                Must include: feagi_host, feagi_port, motor_port, api_port, transport,
-                feagi_http_timeout_s, heartbeat_interval_s, heartbeat_join_timeout_s.
+                Must include feagi_host. feagi_port is optional.
         """
         super().__init__(agent_id=agent_id, feagi_host=feagi_host)
 
@@ -152,36 +154,34 @@ class VideoStreamAgent(BaseAgent):
         self,
         *,
         feagi_host: str,
-        feagi_port: int,
-        motor_port: int,
-        api_port: int,
-        transport: str,
-        feagi_http_timeout_s: float,
-        heartbeat_interval_s: float,
-        heartbeat_join_timeout_s: float,
+        feagi_port: Optional[int] = None,
+        motor_port: Optional[int] = None,
+        api_port: Optional[int] = None,
+        transport: Optional[str] = None,
+        feagi_http_timeout_s: Optional[float] = None,
+        heartbeat_interval_s: Optional[float] = None,
+        heartbeat_join_timeout_s: Optional[float] = None,
         registration_port: Optional[int] = None,
         connection_timeout_ms: Optional[int] = None,
         registration_retries: Optional[int] = None,
         auth_token_b64: Optional[str] = None,
     ):
         """
-        Connect to FEAGI and register camera.
+        Connect to FEAGI and register the camera.
 
-        Note: FEAGI engine must already be running before calling this.
+        FEAGI must already be running.
 
         Args:
-            feagi_host: FEAGI hostname (required; no defaults in safety mode)
-            feagi_port: FEAGI sensory port (required; no defaults in safety mode)
-            motor_port: FEAGI motor port (required by FeagiAgentClient)
-            api_port: FEAGI HTTP API port (required; no defaults in safety mode)
-            transport: Transport protocol (required; no defaults in safety mode)
-            feagi_http_timeout_s: HTTP timeout in seconds (required; no defaults in safety mode)
-            heartbeat_interval_s: Heartbeat interval in seconds (required; no defaults in safety mode)
-            heartbeat_join_timeout_s: Heartbeat join timeout in seconds (required; no defaults in safety mode)
-            registration_port: ZMQ registration port (optional; use FEAGI_REGISTRATION_PORT if unset)
-            connection_timeout_ms: Rust SDK connection timeout in milliseconds.
-            registration_retries: Rust SDK registration retry count.
-            auth_token_b64: Base64 auth token (32-byte decoded payload).
+            feagi_host: FEAGI's hostname or IP address.
+            feagi_port: FEAGI's port for agents (default 7446).
+            connection_timeout_ms: With ``registration_retries``, how long to
+                wait for FEAGI.
+            registration_retries: See ``connection_timeout_ms``.
+
+        The other arguments are those of the earlier FEAGI and have no effect.
+
+        Raises:
+            RuntimeError: FEAGI did not answer or did not accept the registration.
         """
         if self._started:
             logger.warning("VideoStreamAgent already started")
@@ -198,7 +198,7 @@ class VideoStreamAgent(BaseAgent):
         )
         
         # 2. Configure and connect to FEAGI (assumes FEAGI is already running)
-        logger.info(f"Connecting to FEAGI at {feagi_host}:{feagi_port}")
+        logger.info(f"Connecting to FEAGI at {feagi_host}:{feagi_port or DEFAULT_FEAGI_PORT}")
         brain_input.configure(
             feagi_host=feagi_host,
             feagi_port=feagi_port,
@@ -212,6 +212,8 @@ class VideoStreamAgent(BaseAgent):
             connection_timeout_ms=connection_timeout_ms,
             registration_retries=registration_retries,
             auth_token_b64=auth_token_b64,
+            # A descriptor in FEAGI_AGENT_DESCRIPTOR_B64 names it, else agent_id does
+            agent_name=agent_name_of(None) or _name_of_id(self.agent_id),
         )
         brain_input.connect()
         
@@ -328,7 +330,8 @@ class VideoStreamAgent(BaseAgent):
             Number of frames streamed
         
         Example:
-            with VideoStreamAgent("video.mp4") as agent:
+            feagi = {"feagi_host": "127.0.0.1"}
+            with VideoStreamAgent("video.mp4", connection_params=feagi) as agent:
                 frames_sent = agent.run()
         """
         if not self._started:

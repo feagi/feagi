@@ -1,6 +1,5 @@
 """
-Tests for brain_input cortical helpers: decode_cortical_id_to_subtype,
-register_cortical_areas_with_cache.
+Tests for brain_input cortical helpers: decode_cortical_id_to_subtype.
 """
 
 import base64

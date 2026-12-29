@@ -46,7 +46,7 @@ Monitor detailed neural activity in specific brain regions:
 
 ### Enhanced Client Connection
 
-The new visualization system requires proper client registration for optimal performance. Use the Rust SDK (via `feagi-rust-py-libs`) or `feagi-io` to subscribe to the visualization stream; no Python ZMQ bindings are required. Ensure your client:
+The new visualization system requires proper client registration for optimal performance. Use the Rust SDK (via `feagi-python-ffi`) or `feagi-io` to subscribe to the visualization stream; no Python ZMQ bindings are required. Ensure your client:
 
 1. Registers via the REST API.
 2. Subscribes to the visualization stream endpoint provided in the `transports` section.

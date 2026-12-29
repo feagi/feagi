@@ -4,7 +4,8 @@ Motor Outputs
 Servo motors, rotary motors (DC), stepper motors, etc.
 """
 
-from typing import Literal, Mapping, Optional, Tuple
+import math
+from typing import Literal, Mapping, Optional, Tuple, Union
 from feagi.pns.outputs.base import BaseOutput
 
 # Type hints
@@ -14,6 +15,30 @@ MotorEncoding = Literal["absolute", "incremental"]
 ABSOLUTE_TARGET_INCREMENTAL_SPEED = "absolute_target_incremental_speed"
 
 
+class _SpeedByController:
+    """The type of :data:`SPEED_BY_CONTROLLER`."""
+
+    def __repr__(self) -> str:
+        return "SPEED_BY_CONTROLLER"
+
+    def __reduce__(self) -> str:
+        return "SPEED_BY_CONTROLLER"  # A copy is the same object
+
+
+#: Says that the controller limits how fast a joint moves, as the ``top_speed``
+#: of :meth:`ServoMotor.register` or in ``brain_output.set_top_speeds``.
+#: FEAGI then gives the whole position the brain commands at once. The
+#: controller moves the joint at most at its maximum speed times
+#: :meth:`ServoMotor.get_speed_0_1` (0 means stand still), stops the hardware
+#: when FEAGI is lost, and reports where the joint is. Without those reports,
+#: small steps of the brain go only a tenth of the range from the last position
+#: told, the start position until there is a report.
+SPEED_BY_CONTROLLER = _SpeedByController()
+
+#: None (cautious), a share of the range per second, or :data:`SPEED_BY_CONTROLLER`
+TopSpeed = Union[None, float, _SpeedByController]
+
+
 def read_positional_servo_target_speed_snapshot(
     motor_data: Mapping[Tuple[int, int, str], float],
     *,
@@ -21,27 +46,24 @@ def read_positional_servo_target_speed_snapshot(
     channel_index: int,
 ) -> Tuple[Optional[float], Optional[float]]:
     """
-    Read PositionalServo target-and-speed decode from the typed decoded values.
-
-    ``motor_data`` is ``brain_output.read_decoded_motor_values("positional_servo")``
-    (keys ``(group, channel, mode)``). ``Percentage2D`` motor output flattens to
-    two scalar channels per source channel: ``channel_index * 2`` is the target
-    and ``channel_index * 2 + 1`` is the normalized speed limit, both under mode
-    ``absolute``.
+    The servo's entry in ``brain_output.read_decoded_motor_values("positional_servo")``
+    as ``(target, speed)``. The speed is what the brain's speed area asks, from 0
+    (stand still) to 1, and 1 while the brain has said none. The program applies
+    it. Both are None while there is no target, and the speed is None for a copy
+    of the values.
     """
-    group = int(group_id)
-    target_raw = motor_data.get((group, int(channel_index) * 2, "absolute"))
-    speed_raw = motor_data.get((group, int(channel_index) * 2 + 1, "absolute"))
-    target = float(target_raw) if target_raw is not None else None
-    speed = float(speed_raw) if speed_raw is not None else None
-    return target, speed
+    target = motor_data.get((int(group_id), int(channel_index), "absolute"))
+    if target is None:
+        return None, None
+    speed = getattr(motor_data, "speeds", {}).get((int(group_id), int(channel_index)))
+    return float(target), None if speed is None else float(speed)
 
 
 class ServoMotor(BaseOutput):
     """
     Servo motor output (positional servo).
     
-    Maps to Rust `motor_positional_servo_*` methods.
+    The motor is FEAGI's ``PositionalServo``.
     
     Args:
         range: (min_angle, max_angle) in degrees
@@ -55,14 +77,15 @@ class ServoMotor(BaseOutput):
         servo = ServoMotor.register(range=(0, 180))
         
         # Configure and connect
-        brain_output.configure(feagi_host="localhost")
+        brain_output.configure(feagi_host="localhost", agent_name="motor_control")
         brain_output.connect()
         
         # Main loop
         while True:
             brain_output.receive()
             angle = servo.get_angle()
-            set_servo_hardware(angle)  # Your hardware API
+            if angle is not None:
+                set_servo_hardware(angle)  # Your hardware API
     
     Note:
         The servo reads values from FEAGI: Percentage (0-100%) for PositionalServo
@@ -78,6 +101,7 @@ class ServoMotor(BaseOutput):
         channel_index: Optional[int] = None,
         z_neuron_resolution: int = 20,
         incremental_z_neuron_resolution: Optional[int] = None,
+        top_speed: TopSpeed = None,
     ):
         if (
             not isinstance(z_neuron_resolution, int)
@@ -104,9 +128,12 @@ class ServoMotor(BaseOutput):
         self.preferred_channel_index = channel_index
         self.z_neuron_resolution = z_neuron_resolution
         self.incremental_z_neuron_resolution = incremental_z_neuron_resolution
+        self.top_speed = top_speed
 
         # Current angle (from FEAGI)
         self._current_angle: float = (self.min_angle + self.max_angle) / 2
+        #: Whether that angle is one the brain commanded.
+        self._commanded = False
         # Normalized speed limit in [0, 1] from the dedicated speed cortical area.
         self._current_speed_0_1: float = 0.0
         # Contract-level semantic controls used by both sim and real adapters.
@@ -135,6 +162,7 @@ class ServoMotor(BaseOutput):
         channel_index: Optional[int] = None,
         z_neuron_resolution: int = 20,
         incremental_z_neuron_resolution: Optional[int] = None,
+        top_speed: TopSpeed = None,
     ) -> 'ServoMotor':
         """
         Register a new servo motor output.
@@ -148,6 +176,12 @@ class ServoMotor(BaseOutput):
             unit_id: Cortical unit index (motor group) for this servo
             channel_index: Optional channel override within the motor group
             z_neuron_resolution: Depth of the positional-servo motor cortical area.
+            top_speed: Who limits how fast the joint moves. None: FEAGI moves it
+                cautiously. A number: the joint's real top speed, as a share of
+                its range per second. :data:`SPEED_BY_CONTROLLER`: the
+                controller limits the speed. A number FEAGI can't use is
+                refused when the program connects. Registering the same servo
+                again replaces this, also with None.
         
         Returns:
             ServoMotor instance
@@ -162,25 +196,27 @@ class ServoMotor(BaseOutput):
             channel_index,
             z_neuron_resolution,
             incremental_z_neuron_resolution,
+            top_speed,
         )
         brain_output.register_output(servo)
         return servo
     
-    def get_angle(self) -> float:
+    def get_angle(self) -> Optional[float]:
         """
         Get current servo angle from FEAGI.
         
         Returns:
-            Angle in degrees
+            Angle in degrees, or None while the brain commands none: before its
+            first command, and again after a pause, a lost permission or a lost
+            link. Write nothing to the hardware then.
         """
-        return self._current_angle
+        return self._current_angle if self._commanded else None
 
     def get_speed_0_1(self) -> float:
         """
-        Get the latest normalized speed limit from the dedicated speed area.
-
-        In ``absolute_target_incremental_speed`` mode this is the decoded speed
-        component in ``[0, 1]``. Otherwise returns ``0.0`` until a command arrives.
+        In ``absolute_target_incremental_speed`` mode this is the speed the
+        brain asks, in ``[0, 1]``, and with :data:`SPEED_BY_CONTROLLER` too.
+        Otherwise ``0.0``.
         """
         return self._current_speed_0_1
     
@@ -191,33 +227,10 @@ class ServoMotor(BaseOutput):
         channel_index: int = None,
         decoder_registered: bool = False,
     ):
-        """Register callback with Rust MotorDeviceCache."""
-        try:
-            import feagi_rust_py_libs as frpl
-
-            # Use provided channel_index if given, otherwise use self.channel
-            if channel_index is not None:
-                self.channel = channel_index
-
-            # Only register callback if decoder has been registered
-            if decoder_registered:
-                # Register callback to receive motor commands from FEAGI
-                cache.register_callback(
-                    motor_unit=(
-                        (
-                            frpl.data_structures.genomic
-                            .MotorCorticalUnit.PositionalServo
-                        )
-                    ),
-                    group=group_id,
-                    channel=self.channel,
-                    callback=self._on_motor_command,
-                    command_mode=self.encoding,
-                )
-
-            self.group_id = group_id
-        except Exception as e:
-            raise RuntimeError(f"Failed to register ServoMotor: {e}") from e
+        """Take the group and channel ``brain_output`` gave this motor."""
+        if channel_index is not None:
+            self.channel = channel_index
+        self.group_id = group_id
 
     def _on_motor_command(
         self,
@@ -234,6 +247,7 @@ class ServoMotor(BaseOutput):
         import logging
         logger = logging.getLogger(__name__)
 
+        self._commanded = True
         target_speed_pair = self._extract_target_speed_pair(value)
         if target_speed_pair is not None:
             target_0_1, speed_0_1 = target_speed_pair
@@ -375,11 +389,13 @@ class RotaryMotor(BaseOutput):
     """
     Rotary motor (DC motor) output.
     
-    Maps to Rust `motor_rotary_motor_*` methods.
+    The motor is FEAGI's ``RotaryMotor``.
     
     Args:
         encoding: Encoding mode
-        bidirectional: Whether motor can reverse
+        bidirectional: True if the motor can reverse (speed from -1 to 1). False for a
+            one-way motor, such as a pump or fan (speed from 0 to 1). A one-way motor
+            stops on a zero or reverse command.
     
     Example:
         motor_left = RotaryMotor.register(bidirectional=True)
@@ -433,7 +449,9 @@ class RotaryMotor(BaseOutput):
         
         Args:
             encoding: "absolute" or "incremental"
-            bidirectional: Whether motor can reverse
+            bidirectional: True if the motor can reverse (speed from -1 to 1). False for
+                a one-way motor, such as a pump or fan (speed from 0 to 1). A one-way
+                motor stops on a zero or reverse command.
             unit_id: Cortical unit index (motor group) for this motor
             channel_index: Optional channel override within the motor group
         
@@ -462,33 +480,10 @@ class RotaryMotor(BaseOutput):
         channel_index: int = None,
         decoder_registered: bool = False,
     ):
-        """Register callback with Rust MotorDeviceCache."""
-        try:
-            import feagi_rust_py_libs as frpl
-
-            # Use provided channel_index if given, otherwise use self.channel
-            if channel_index is not None:
-                self.channel = channel_index
-
-            # Only register callback if decoder has been registered
-            if decoder_registered:
-                # Register callback to receive motor commands from FEAGI
-                cache.register_callback(
-                    motor_unit=(
-                        (
-                            frpl.data_structures.genomic
-                            .MotorCorticalUnit.RotaryMotor
-                        )
-                    ),
-                    group=group_id,
-                    channel=self.channel,
-                    callback=self._on_motor_command,
-                    command_mode=self.encoding,
-                )
-
-            self.group_id = group_id
-        except Exception as e:
-            raise RuntimeError(f"Failed to register RotaryMotor: {e}") from e
+        """Take the group and channel ``brain_output`` gave this motor."""
+        if channel_index is not None:
+            self.channel = channel_index
+        self.group_id = group_id
 
     def _on_motor_command(
         self,
@@ -511,7 +506,10 @@ class RotaryMotor(BaseOutput):
             if effective_mode == "incremental"
             else max(0.0, float(self.absolute_command_scale))
         )
-        scaled_value = max(-1.0, min(1.0, raw_value * scale))
+        product = raw_value * scale
+        if math.isnan(product):
+            product = 0.0  # Not a number: stand still
+        scaled_value = max(-1.0, min(1.0, product))
         self._last_rx_raw_value = raw_value
         self._last_rx_value = scaled_value
         self._last_rx_mode = effective_mode
@@ -521,7 +519,7 @@ class RotaryMotor(BaseOutput):
         if self.bidirectional:
             self._current_speed = scaled_value  # Already -1.0 to 1.0
         else:
-            self._current_speed = (scaled_value + 1.0) / 2.0  # Map to 0.0 to 1.0
+            self._current_speed = max(0.0, scaled_value)  # Stands still for reverse
     
     def _read_from_cache(self, cache):
         """No longer needed - callbacks handle updates"""

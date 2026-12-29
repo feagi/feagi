@@ -68,6 +68,7 @@ class BluetoothRobot(BaseAgent):
     - ``parse_sensors(raw)``: robot bytes -> typed readings.
     - ``format_motors(servo_targets, misc_values)``: decoded FEAGI motor
       values -> robot bytes.
+    - ``format_stop()`` (optional): the bytes that stop the robot.
 
     Typed readings returned by ``parse_sensors`` are
     ``{"gyroscope": (x, y, z)}`` (also ``accelerometer``, ``magnetometer``;
@@ -82,8 +83,51 @@ class BluetoothRobot(BaseAgent):
     ``misc_values`` is ``{group: [(x, y, z), ...]}`` (active voxels of this
     tick's frame). A misc group is absent on ticks without a frame and ``[]``
     when the frame carried no misc firing. It is first called once FEAGI has
-    sent a motor frame. Return ``b""`` to send nothing; a robot should get a
-    command only when a motor neuron fired.
+    sent a motor frame, and only while motion is allowed. Return ``b""`` to send
+    nothing; a robot should get a command only when a motor neuron fired.
+
+    A person allows motion. The robot doesn't move until your program has asked
+    a person and called ``robot.brain_output.allow_motion()``, at the start and
+    again after each new connection to FEAGI. A short gap keeps the permission. To ask a person after that too, call
+    ``robot.brain_output.stop_without_brain()``. The robot never calls ``allow_motion()`` for you.
+
+    ``format_stop`` is sent once when permission ends, and by ``stop()`` while
+    motion is allowed. It returns ``b""`` by default: nothing is sent, so
+    nothing moves by itself. It is best a command that stops wheels or a walk.
+    For a robot with legs it may itself be a pose, which moves the legs. It
+    can't arrive when Bluetooth is lost. The robot's own firmware has to stop it then.
+
+    Asking a person in the terminal (``MyRobot`` as below)::
+
+        import argparse, asyncio, logging, threading, time
+
+        def ask_person(robot):
+            brain = robot.brain_output
+            while not brain.is_connected():
+                time.sleep(0.1)
+            while True:
+                if not brain.may_move():
+                    input("Put both servos in the middle and make sure nothing is in the way. "
+                          "Then press Enter to let the robot move: ")
+                    try:
+                        # (group, channel): where the servo is now, from 0 to 1
+                        brain.set_servo_start_positions({(0, 0): 0.5, (0, 1): 0.5}, units="0_1")
+                        if not brain.allow_motion():
+                            print("FEAGI isn't ready yet. Try again.")
+                    except Exception as error:
+                        print(f"That didn't work, try again: {error}")
+                time.sleep(0.5)
+
+        logging.basicConfig(level=logging.INFO)
+        parser = argparse.ArgumentParser()
+        MyRobot.add_arguments(parser)
+        robot = MyRobot.from_args(parser.parse_args())
+        # daemon=True: the question doesn't keep the program running after Ctrl+C
+        threading.Thread(target=ask_person, args=(robot,), daemon=True).start()
+        asyncio.run(robot.run())
+
+    A servo gives nothing before it has a start position. Give the position the
+    servo really has: with a wrong one the servo jumps.
 
     ``SERVO_TARGETS_MODE`` selects the servo contract: ``"tick"`` (default,
     the event-based contract above) or ``"held"`` (explicit opt-out: every
@@ -107,18 +151,10 @@ class BluetoothRobot(BaseAgent):
 
             def format_motors(self, servo_targets, misc_values):
                 return bytes(...)
-
-        parser = argparse.ArgumentParser()
-        MyRobot.add_arguments(parser)
-        asyncio.run(MyRobot.from_args(parser.parse_args()).run())
     """
 
     BLUETOOTH_CONFIG: Dict[str, str] = {}
     SERVO_TARGETS_MODE: str = "tick"
-    # Cap on motor frames consumed per tick (BrainOutput.drain_motor_frames).
-    MAX_DRAIN_FRAMES: int = 1000
-    # Minimum seconds between two backlog warnings.
-    BACKLOG_WARN_INTERVAL_S: float = 5.0
     Z_NEURON_RESOLUTION: Optional[int] = None
 
     def __init__(
@@ -161,6 +197,8 @@ class BluetoothRobot(BaseAgent):
         self.bluetooth_config = self._resolve_bluetooth_config(args)
         self._sensor_groups: Dict[str, int] = {}
         self._seen_motor_frame = False
+        #: Motion was allowed at the last tick and no stop command went out since
+        self._was_allowed = False
 
         logger.info(
             "Initializing %s on %s platform", self.__class__.__name__,
@@ -352,6 +390,13 @@ class BluetoothRobot(BaseAgent):
             Bytes to send over Bluetooth, or ``b""`` to send nothing.
         """
 
+    def format_stop(self) -> bytes:
+        """
+        The bytes that stop the robot. They are sent once when the robot may no
+        longer move. The default, ``b""``, sends nothing.
+        """
+        return b""
+
     # Setup
 
     def register_devices(self) -> None:
@@ -379,13 +424,18 @@ class BluetoothRobot(BaseAgent):
     async def tick(self) -> None:
         """One cycle: motors out to the robot, sensors in to FEAGI."""
         bo = self.brain_output
-        # FEAGI publishes one motor frame per burst; consume every frame queued
-        # now so the queue cannot grow and commands are never stale.
-        drained = bo.drain_motor_frames(max_frames=self.MAX_DRAIN_FRAMES)
-        self._warn_backlog(drained)
+        bo.drain_motor_frames()
         frame = bo.motor_frame_received
         self._seen_motor_frame = self._seen_motor_frame or frame
-        if self._seen_motor_frame:
+        # may_move() alone stays true after FEAGI fell silent, until it registers
+        # again, so the registration has to be held too
+        allowed = bo.is_registered() and bo.may_move()
+        if allowed:
+            self._was_allowed = True
+        elif self._was_allowed:
+            # First: what follows can block while FEAGI is away
+            await self._send_stop()
+        if allowed and self._seen_motor_frame:
             servo_targets = {
                 group: self._servo_targets_for(group)
                 for group, kinds in self.motor_groups().items()
@@ -404,20 +454,17 @@ class BluetoothRobot(BaseAgent):
             self._write_readings(self.parse_sensors(raw))
         bo.flush_sensory_bytes()
 
-    def _warn_backlog(self, drained: int) -> None:
-        """Log one rate-limited WARNING when a tick drained a backlog."""
-        if drained <= 2:
-            return
-        now = time.monotonic()
-        last = getattr(self, "_last_backlog_warn", None)
-        if last is not None and now - last < self.BACKLOG_WARN_INTERVAL_S:
-            return
-        self._last_backlog_warn = now
-        logger.warning(
-            "Motor frame backlog: drained %d frames in one tick "
-            "(loop slower than FEAGI refresh rate).",
-            drained,
-        )
+    async def _send_stop(self) -> None:
+        """Send ``format_stop()``, if it isn't empty."""
+        # Cleared before sending, so a second stop() meanwhile sends nothing
+        self._was_allowed = False
+        try:
+            command = self.format_stop()
+            if command:
+                await self.transport.send(command)
+        except BaseException:
+            self._was_allowed = True  # It didn't go out: stop() tries again
+            raise
 
     def _servo_targets_for(self, group: int) -> Dict[int, float]:
         """Servo targets for one group, per ``SERVO_TARGETS_MODE``."""
@@ -523,6 +570,16 @@ class BluetoothRobot(BaseAgent):
         logger.info("Stopping robot...")
         self.running = False
         if self.transport:
+            if self._was_allowed:
+                try:
+                    await self._send_stop()
+                except Exception as error:
+                    logger.error(
+                        "Couldn't send the stop command, so the robot may still be moving. "
+                        "If it is, switch it off. Details: %s",
+                        error,
+                    )
+                self._was_allowed = False
             await self.transport.disconnect()
         if self.brain_output.is_connected():
             self.brain_output.disconnect()

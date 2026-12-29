@@ -11,6 +11,8 @@ from typing import Any
 
 import requests
 
+from feagi.genome.artifact import UNREADABLE_GENOME_MESSAGE, is_binary_genome
+
 
 class GenomeAPIError(Exception):
     """Raised when a GenomeAPI operation fails."""
@@ -55,8 +57,11 @@ class GenomeAPI:
         json_data: dict[str, Any] | None = None,
     ) -> dict[str, Any] | list[Any]:
         """Execute HTTP request and return JSON response."""
-        resp = self._request_response(method, path, json_data)
+        return self._json_of(self._request_response(method, path, json_data))
 
+    @staticmethod
+    def _json_of(resp: requests.Response) -> dict[str, Any] | list[Any]:
+        """Return the JSON of a successful response."""
         if not resp.content:
             return {}
 
@@ -119,8 +124,17 @@ class GenomeAPI:
 
         Returns:
             Genome dict (version, blueprint, neuron_morphologies, physiology, etc.).
+
+        Raises:
+            GenomeAPIError: FEAGI answered with a genome in its own format,
+                which only ``download_artifact()`` can save.
         """
-        result = self._request("GET", "/genome/download")
+        response = self._request_response("GET", "/genome/download")
+        if is_binary_genome(response.content):
+            raise GenomeAPIError(
+                UNREADABLE_GENOME_MESSAGE, status_code=response.status_code
+            )
+        result = self._json_of(response)
         return result if isinstance(result, dict) else {}
 
     def download_artifact(self) -> bytes:
@@ -132,7 +146,7 @@ class GenomeAPI:
         cortical_name: str,
         cortical_dimensions: tuple[int, int, int],
         coordinates_3d: tuple[int, int, int],
-        brain_region_id: str | None = None,
+        brain_region_id: str,
         cortical_sub_group: str | None = None,
         sub_group_id: str | None = None,
     ) -> dict[str, Any]:
@@ -143,7 +157,7 @@ class GenomeAPI:
             cortical_name: Human-readable name for the area.
             cortical_dimensions: (x, y, z) dimensions.
             coordinates_3d: (x, y, z) position.
-            brain_region_id: Optional parent brain region ID.
+            brain_region_id: ID of the circuit the area goes into. FEAGI doesn't take custom areas in the main circuit.
             cortical_sub_group: Optional cortical sub-group.
             sub_group_id: "MEMORY" for memory area, else custom.
 
@@ -154,9 +168,8 @@ class GenomeAPI:
             "cortical_name": cortical_name,
             "cortical_dimensions": list(cortical_dimensions),
             "coordinates_3d": list(coordinates_3d),
+            "brain_region_id": brain_region_id,
         }
-        if brain_region_id is not None:
-            payload["brain_region_id"] = brain_region_id
         if cortical_sub_group is not None:
             payload["cortical_sub_group"] = cortical_sub_group
         if sub_group_id is not None:

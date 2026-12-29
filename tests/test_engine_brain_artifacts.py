@@ -1,89 +1,59 @@
-"""Tests for selecting genome and connectome startup artifacts."""
+"""Tests for selecting the genome FEAGI starts with."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from feagi.engine import FeagiEngine
 
 
-def test_engine_loads_connectome_artifact_from_absolute_path(
-    tmp_path: Path,
-) -> None:
-    """A valid connectome path becomes the selected startup artifact."""
-    artifact_path = tmp_path / "trained.connectome"
-    artifact_path.write_bytes(b"connectome")
+@pytest.mark.parametrize("content", [b'{"blueprint":{}}', b"FEAGIGEN\x0c\x00\xe1"])
+def test_engine_takes_a_genome_of_either_format(tmp_path: Path, content: bytes) -> None:
+    artifact_path = tmp_path / "brain.genome"
+    artifact_path.write_bytes(content)
     engine = FeagiEngine(feagi_path="feagi")
 
-    result = engine.load_connectome(str(artifact_path))
-
-    assert result is engine
-    assert engine.connectome_path == artifact_path
-    assert engine.genome_path is None
+    assert engine.load_genome(str(artifact_path)) is engine
+    assert engine.genome_path == artifact_path
 
 
-def test_engine_rejects_invalid_connectome_extension(
-    tmp_path: Path,
-) -> None:
-    """Connectome startup selection rejects unrelated file formats."""
-    artifact_path = tmp_path / "trained.bin"
-    artifact_path.write_bytes(b"connectome")
-    engine = FeagiEngine(feagi_path="feagi")
+def test_engine_rejects_invalid_genome_extension(tmp_path: Path) -> None:
+    artifact_path = tmp_path / "brain.json"
+    artifact_path.write_text("{}")
 
-    with pytest.raises(ValueError, match=r"\.connectome extension"):
-        engine.load_connectome(str(artifact_path))
+    with pytest.raises(ValueError, match=r"\.genome extension"):
+        FeagiEngine(feagi_path="feagi").load_genome(str(artifact_path))
 
 
-def test_engine_brain_artifact_selection_is_mutually_exclusive(
-    tmp_path: Path,
-) -> None:
-    """Selecting a connectome clears an earlier genome selection."""
-    genome_path = tmp_path / "brain.genome"
-    connectome_path = tmp_path / "brain.connectome"
-    genome_path.write_text("{}")
-    connectome_path.write_bytes(b"connectome")
-    engine = FeagiEngine(feagi_path="feagi")
-
-    engine.load_genome(str(genome_path))
-    engine.load_connectome(str(connectome_path))
-
-    assert engine.genome_path is None
-    assert engine.connectome_path == connectome_path
+def test_engine_reports_a_missing_genome(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        FeagiEngine(feagi_path="feagi").load_genome(str(tmp_path / "brain.genome"))
 
 
-def test_engine_passes_connectome_to_native_executable(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """Engine startup forwards the selected connectome through native CLI."""
-    artifact_path = tmp_path / "trained.connectome"
-    artifact_path.write_bytes(b"connectome")
+def test_engine_passes_the_genome_to_feagi(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    artifact_path = tmp_path / "brain.genome"
+    artifact_path.write_text("{}")
     captured_command: list[str] = []
 
     class DummyProcess:
-        """Represent a running native FEAGI process."""
-
         pid = 123
 
         @staticmethod
         def poll() -> None:
-            """Report that the process is still running."""
             return None
 
     def capture_popen(command: list[str], **_kwargs: object) -> DummyProcess:
-        """Capture the native command without creating a subprocess."""
         captured_command.extend(command)
         return DummyProcess()
 
     monkeypatch.delenv("FEAGI_DAEMON_MODE", raising=False)
+    paths = SimpleNamespace(create_log_run_dir=lambda component, retention: tmp_path)
+    monkeypatch.setattr("feagi.paths.get_feagi_paths", lambda: paths)
     monkeypatch.setattr("feagi.engine.manager.subprocess.Popen", capture_popen)
     engine = FeagiEngine(feagi_path="feagi", working_dir=str(tmp_path))
-    engine.load_connectome(str(artifact_path))
+    engine.load_genome(str(artifact_path))
 
     assert engine.start(wait_for_ready=False)
-    assert captured_command == [
-        "feagi",
-        "--connectome",
-        str(artifact_path),
-    ]
+    assert captured_command == ["feagi", "--genome", str(artifact_path)]
     engine.process = None

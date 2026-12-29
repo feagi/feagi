@@ -15,7 +15,7 @@ from feagi.connectome import (
 
 def test_validate_and_migrate_connectome_returns_typed_report(monkeypatch) -> None:
     """The SDK must preserve migrated bytes and all compatibility metadata."""
-    rust_module = ModuleType("feagi_rust_py_libs.connectome")
+    rust_module = ModuleType("feagi_python_ffi.connectome")
     report = {
         "valid": True,
         "compatible": True,
@@ -36,7 +36,7 @@ def test_validate_and_migrate_connectome_returns_typed_report(monkeypatch) -> No
         return b"migrated", json.dumps(report)
 
     rust_module.validate_and_migrate_connectome = rust_validate
-    monkeypatch.setitem(sys.modules, "feagi_rust_py_libs.connectome", rust_module)
+    monkeypatch.setitem(sys.modules, "feagi_python_ffi.connectome", rust_module)
 
     artifact, migration_report = validate_and_migrate_connectome(b"source")
 
@@ -47,14 +47,14 @@ def test_validate_and_migrate_connectome_returns_typed_report(monkeypatch) -> No
 
 
 def _install_rust_module(monkeypatch) -> ModuleType:
-    """Install a stand-in ``feagi_rust_py_libs.connectome`` (outside the SDK's domain)."""
-    rust_module = ModuleType("feagi_rust_py_libs.connectome")
+    """Install a stand-in ``feagi_python_ffi.connectome`` (outside the SDK's domain)."""
+    rust_module = ModuleType("feagi_python_ffi.connectome")
 
     class UnsupportedArtifactVersionError(ValueError):
         """Stand-in for the Rust-defined exception."""
 
     rust_module.UnsupportedArtifactVersionError = UnsupportedArtifactVersionError
-    monkeypatch.setitem(sys.modules, "feagi_rust_py_libs.connectome", rust_module)
+    monkeypatch.setitem(sys.modules, "feagi_python_ffi.connectome", rust_module)
     return rust_module
 
 

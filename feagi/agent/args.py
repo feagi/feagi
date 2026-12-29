@@ -34,20 +34,22 @@ def add_feagi_connection_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--port", type=int, required=True, help="FEAGI HTTP API port"
     )
-    parser.add_argument("--feagi-zmq-motor-port", type=int, required=True)
     parser.add_argument(
-        "--feagi-zmq-registration-port", type=int, required=True
+        "--feagi-port",
+        type=int,
+        default=None,
+        help="FEAGI's port for agents (default 7446)",
     )
-    parser.add_argument("--feagi-zmq-sensory-port", type=int, required=True)
-    parser.add_argument(
-        "--feagi-zmq-connection-timeout-ms", type=int, required=True
-    )
-    parser.add_argument(
-        "--feagi-zmq-registration-retries", type=int, required=True
-    )
-    parser.add_argument(
-        "--feagi-zmq-heartbeat-interval-s", type=float, required=True
-    )
+    # Taken so that a launcher of the earlier FEAGI still starts the program.
+    for name, kind in (
+        ("motor-port", int),
+        ("registration-port", int),
+        ("sensory-port", int),
+        ("connection-timeout-ms", int),
+        ("registration-retries", int),
+        ("heartbeat-interval-s", float),
+    ):
+        parser.add_argument(f"--feagi-zmq-{name}", type=kind, default=None, help="Has no effect")
     parser.add_argument("--feagi-http-timeout-s", type=float, required=True)
     parser.add_argument(
         "--feagi-burst-period-s",

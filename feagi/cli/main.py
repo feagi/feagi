@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from feagi._messages import CONNECTOME_LOAD_MESSAGE, CONNECTOME_SAVE_MESSAGE
 from feagi.cli import bv as bv_cli
 from feagi.engine import FeagiEngine
 
@@ -97,7 +98,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     start_parser = subparsers.add_parser(
         "start",
-        help="Start FEAGI using a config and genome/connectome.",
+        help="Start FEAGI.",
     )
     start_parser.add_argument(
         "--config",
@@ -111,7 +112,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     start_mode.add_argument(
         "--connectome",
-        help="Path to a .connectome artifact.",
+        help=argparse.SUPPRESS,  # Kept so that an old script gets the reason
     )
     start_parser.add_argument(
         "--wait",
@@ -170,7 +171,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     restart_mode.add_argument(
         "--connectome",
-        help="Path to a .connectome artifact.",
+        help=argparse.SUPPRESS,  # Kept so that an old script gets the reason
     )
     restart_parser.add_argument(
         "--timeout",
@@ -191,19 +192,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
     download_parser = subparsers.add_parser(
         "download",
-        help="Download the active genome or connectome from FEAGI.",
+        help="Save the running brain's genome.",
     )
     download_subparsers = download_parser.add_subparsers(
         dest="download_artifact",
         required=True,
+        metavar="genome",
     )
     download_genome = download_subparsers.add_parser(
         "genome",
-        help="Download the active genome as a .genome artifact.",
+        help="Download the running brain's genome as a .genome artifact.",
     )
     download_connectome = download_subparsers.add_parser(
         "connectome",
-        help="Download the active connectome as a .connectome artifact.",
     )
     for artifact_parser in (download_genome, download_connectome):
         artifact_parser.add_argument(
@@ -386,16 +387,18 @@ def _handle_config_command(args: argparse.Namespace) -> int:
 
 def _handle_download_command(args: argparse.Namespace) -> int:
     """Download the active brain artifact through the configured FEAGI API."""
+    if args.download_artifact == "connectome":
+        print(CONNECTOME_SAVE_MESSAGE, file=sys.stderr)
+        return 1
+
     from pathlib import Path
 
     import toml
 
-    from feagi.config import ensure_default_config
-    from feagi.connectome import ConnectomeAPI, ConnectomeAPIError
+    from feagi.config import ensure_default_config, network_settings
     from feagi.genome import (
         GenomeAPI,
         GenomeAPIError,
-        decode_genome_artifact,
         is_genome_artifact_file_name,
     )
 
@@ -404,15 +407,7 @@ def _handle_download_command(args: argparse.Namespace) -> int:
             raise ValueError("Download timeout must be greater than zero.")
         config_path = Path(args.config) if args.config else ensure_default_config()
         config = toml.load(config_path)
-        api_config = config.get("api")
-        if not isinstance(api_config, dict):
-            raise ValueError("Config must define an [api] section.")
-        api_host = api_config.get("host")
-        api_port = api_config.get("port")
-        if not isinstance(api_host, str) or not api_host:
-            raise ValueError("Config must define api.host.")
-        if not isinstance(api_port, int):
-            raise ValueError("Config api.port must be an integer.")
+        api_host, api_port, _, _ = network_settings(config)
         api_url = f"http://{api_host}:{api_port}"
         output_path = Path(args.output)
 
@@ -422,19 +417,21 @@ def _handle_download_command(args: argparse.Namespace) -> int:
                     "Genome files must use the .genome extension"
                 )
             artifact = GenomeAPI(api_url, timeout=args.timeout).download_artifact()
-            decode_genome_artifact(artifact)
-            output_path.write_bytes(artifact)
-        elif args.download_artifact == "connectome":
-            ConnectomeAPI(
-                api_url,
-                timeout=args.timeout,
-            ).download_to_file(output_path, mode=args.mode)
+            if not artifact:
+                raise ValueError("FEAGI sent an empty genome, so no file was saved. "
+                    "Check that FEAGI is running a brain, then try again.")
+            # Written beside the file first: a failure leaves an earlier file as it was
+            partial_path = output_path.with_name(output_path.name + ".part")
+            try:
+                partial_path.write_bytes(artifact)
+                partial_path.replace(output_path)
+            finally:
+                partial_path.unlink(missing_ok=True)
         else:
             raise ValueError(
                 f"Unsupported download artifact: {args.download_artifact}"
             )
     except (
-        ConnectomeAPIError,
         FileNotFoundError,
         GenomeAPIError,
         OSError,
@@ -504,8 +501,26 @@ def _handle_status_command(args: argparse.Namespace) -> int:
         return 1
 
 
+def _read_service_startup(config: dict | None) -> float | None:
+    """Seconds FEAGI gets before it is checked. None, with the reason printed, if unusable."""
+    from feagi.config import DEFAULT_SERVICE_STARTUP_S
+
+    if config is None:
+        print("Failed to load FEAGI config.", file=sys.stderr)
+        return None
+    try:
+        return float(config.get("timeouts", {}).get("service_startup", DEFAULT_SERVICE_STARTUP_S))
+    except (AttributeError, TypeError, ValueError):
+        print("Config timeouts.service_startup must be a numeric value.", file=sys.stderr)
+        return None
+
+
 def _handle_restart_command(args: argparse.Namespace) -> int:
     """Handle FEAGI restart command."""
+    if args.connectome:
+        print(CONNECTOME_LOAD_MESSAGE, file=sys.stderr)
+        return 1
+
     from feagi.cli.feagi_process import FeagiProcessError, FeagiProcessManager
     from feagi.config import ensure_default_config
     
@@ -533,114 +548,12 @@ def _handle_restart_command(args: argparse.Namespace) -> int:
     feagi_path = getattr(args, "feagi_path", None) or os.environ.get("FEAGI_PATH")
     engine = FeagiEngine(feagi_path=feagi_path)
     engine.load_config(config_path)
-    config = engine.config
-    try:
-        service_startup_seconds = float(config["timeouts"]["service_startup"])
-    except (TypeError, ValueError, KeyError):
-        print(
-            "Config must define timeouts.service_startup as a numeric value.",
-            file=sys.stderr
-        )
-        return 1
-
-    config = engine.config
-    if config is None:
-        print("Failed to load FEAGI config.", file=sys.stderr)
-        return 1
-    timeouts_config = config.get("timeouts")
-    if not isinstance(timeouts_config, dict):
-        print("Config must define a [timeouts] section.", file=sys.stderr)
-        return 1
-    service_startup_timeout = timeouts_config.get("service_startup")
-    if service_startup_timeout is None:
-        print(
-            "Config must define timeouts.service_startup.",
-            file=sys.stderr
-        )
-        return 1
-    try:
-        service_startup_seconds = float(service_startup_timeout)
-    except (TypeError, ValueError):
-        print(
-            "Config timeouts.service_startup must be a numeric value.",
-            file=sys.stderr
-        )
-        return 1
-
-    config = engine.config
-    if config is None:
-        print("Failed to load FEAGI config.", file=sys.stderr)
-        return 1
-    timeouts_config = config.get("timeouts")
-    if not isinstance(timeouts_config, dict):
-        print("Config must define a [timeouts] section.", file=sys.stderr)
-        return 1
-    service_startup_timeout = timeouts_config.get("service_startup")
-    if service_startup_timeout is None:
-        print(
-            "Config must define timeouts.service_startup.",
-            file=sys.stderr
-        )
-        return 1
-    try:
-        service_startup_seconds = float(service_startup_timeout)
-    except (TypeError, ValueError):
-        print(
-            "Config timeouts.service_startup must be a numeric value.",
-            file=sys.stderr
-        )
-        return 1
-    config = engine.config
-    if config is None:
-        print("Failed to load FEAGI config.", file=sys.stderr)
-        return 1
-    timeouts_config = config.get("timeouts")
-    if not isinstance(timeouts_config, dict):
-        print("Config must define a [timeouts] section.", file=sys.stderr)
-        return 1
-    service_startup_timeout = timeouts_config.get("service_startup")
-    if service_startup_timeout is None:
-        print(
-            "Config must define timeouts.service_startup.",
-            file=sys.stderr
-        )
-        return 1
-    try:
-        service_startup_seconds = float(service_startup_timeout)
-    except (TypeError, ValueError):
-        print(
-            "Config timeouts.service_startup must be a numeric value.",
-            file=sys.stderr
-        )
-        return 1
-    config = engine.config
-    if config is None:
-        print("Failed to load FEAGI config.", file=sys.stderr)
-        return 1
-    timeouts_config = config.get("timeouts")
-    if not isinstance(timeouts_config, dict):
-        print("Config must define a [timeouts] section.", file=sys.stderr)
-        return 1
-    service_startup_timeout = timeouts_config.get("service_startup")
-    if service_startup_timeout is None:
-        print(
-            "Config must define timeouts.service_startup.",
-            file=sys.stderr
-        )
-        return 1
-    try:
-        service_startup_seconds = float(service_startup_timeout)
-    except (TypeError, ValueError):
-        print(
-            "Config timeouts.service_startup must be a numeric value.",
-            file=sys.stderr
-        )
+    service_startup_seconds = _read_service_startup(engine.config)
+    if service_startup_seconds is None:
         return 1
     
     if hasattr(args, 'genome') and args.genome:
         engine.load_genome(args.genome)
-    elif hasattr(args, 'connectome') and args.connectome:
-        engine.load_connectome(args.connectome)
 
     started = engine.start(wait_for_ready=False)
 
@@ -669,6 +582,10 @@ def _handle_restart_command(args: argparse.Namespace) -> int:
 
 def _handle_start_command(args: argparse.Namespace) -> int:
     """Handle FEAGI start command."""
+    if args.connectome:
+        print(CONNECTOME_LOAD_MESSAGE, file=sys.stderr)
+        return 1
+
     from feagi.cli.feagi_process import FeagiProcessManager
     from feagi.config import ensure_default_config
     
@@ -700,38 +617,13 @@ def _handle_start_command(args: argparse.Namespace) -> int:
     engine = FeagiEngine(feagi_path=feagi_path)
     engine.load_config(config_path)
 
-    config = engine.config
-    if config is None:
-        print("Failed to load FEAGI config.", file=sys.stderr)
-        return 1
-    timeouts_config = config.get("timeouts")
-    if not isinstance(timeouts_config, dict):
-        print("Config must define a [timeouts] section.", file=sys.stderr)
-        return 1
-    service_startup_timeout = timeouts_config.get("service_startup")
-    if service_startup_timeout is None:
-        print(
-            "Config must define timeouts.service_startup.",
-            file=sys.stderr
-        )
-        return 1
-    try:
-        service_startup_seconds = float(service_startup_timeout)
-    except (TypeError, ValueError):
-        print(
-            "Config timeouts.service_startup must be a numeric value.",
-            file=sys.stderr
-        )
+    service_startup_seconds = _read_service_startup(engine.config)
+    if service_startup_seconds is None:
         return 1
     
-    # Load genome/connectome if provided
-    has_genome = False
+    # Without a genome, FEAGI starts with its barebones genome
     if args.genome:
         engine.load_genome(args.genome)
-        has_genome = True
-    elif args.connectome:
-        engine.load_connectome(args.connectome)
-        has_genome = True
 
     if args.wait:
         started = engine.start(wait_for_ready=True, timeout=args.timeout)
@@ -757,52 +649,6 @@ def _handle_start_command(args: argparse.Namespace) -> int:
         )
         manager._cleanup_pid_file()
         return 1
-    
-    # Load barebones genome if no genome specified
-    if not has_genome:
-        print("No genome specified, loading barebones genome...")
-        try:
-            import requests
-            
-            # Get API config
-            api_config = config.get("api")
-            if not isinstance(api_config, dict):
-                raise ValueError("Config must define an [api] section.")
-            api_host = api_config.get("host")
-            api_port = api_config.get("port")
-            if not api_host:
-                raise ValueError("Config must define api.host.")
-            if api_port is None:
-                raise ValueError("Config must define api.port.")
-            try:
-                api_port_int = int(api_port)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    "Config api.port must be a numeric value."
-                ) from exc
-            
-            api_url = f"http://{api_host}:{api_port_int}"
-            
-            # Wait for API to be ready
-            time.sleep(service_startup_seconds)
-            
-            response = requests.post(
-                f"{api_url}/v1/genome/upload/barebones",
-                timeout=service_startup_seconds
-            )
-            if response.status_code == 200:
-                print("Barebones genome loaded successfully")
-            else:
-                print(
-                    f"Warning: Failed to load barebones genome "
-                    f"(status {response.status_code})",
-                    file=sys.stderr
-                )
-        except Exception as exc:
-            print(
-                f"Warning: Could not load barebones genome: {exc}",
-                file=sys.stderr
-            )
     
     print(f"FEAGI started successfully (PID: {pid})")
     return 0
@@ -931,14 +777,14 @@ def main(argv: list[str] | None = None) -> int:
         print("  feagi bv status      - Check Brain Visualizer status")
         print("  feagi bv restart     - Restart Brain Visualizer")
         print("  feagi init           - Initialize FEAGI environment")
-        print("  feagi download       - Download genome or connectome")
+        print("  feagi download       - Save the running brain's genome")
         print("\nFEAGI Directories:")
         print(f"  Config:      {paths.config_dir}")
         print(f"  Logs:        {paths.logs_dir}")
         print(f"  Cache:       {paths.cache_dir}")
         print(f"  Genomes:     {paths.genomes_dir}")
         print(f"  Connectomes: {paths.connectomes_dir}")
-        print("\nFor more information: https://github.com/feagi/feagi/tree/main/docs")
+        print("\nFor more information: https://github.com/feagi/feagi/tree/staging/Documentation")
         return 0
     except KeyboardInterrupt:
         print(

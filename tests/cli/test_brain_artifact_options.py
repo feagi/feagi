@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from feagi.cli.main import _build_parser, _handle_download_command, main
+from feagi.genome import GenomeAPIError
 
 
 @pytest.mark.parametrize("command", ["start", "restart"])
@@ -36,17 +37,17 @@ def test_cli_rejects_genome_and_connectome_together(command: str) -> None:
 
 def _write_test_config(path: Path) -> None:
     """Write explicit API settings used by download command tests."""
-    path.write_text('[api]\nhost = "test-host"\nport = 9000\n')
+    path.write_text('[api]\nadvertised_host = "test-host"\nport = 9000\n')
 
 
 def test_download_genome_writes_server_artifact(tmp_path: Path) -> None:
-    """Genome download validates and writes encoded `.genome` bytes."""
+    """Genome download writes the bytes FEAGI sends, without reading them."""
     config_path = tmp_path / "config.toml"
     output_path = tmp_path / "download.genome"
     _write_test_config(config_path)
     client = Mock()
     client.download_artifact.return_value = (
-        b'{"genome_schema_version":3,"blueprint":{}}'
+        b"FEAGIGEN\x0c\x00\xe1"
     )
     argv = [
         "download",
@@ -67,35 +68,27 @@ def test_download_genome_writes_server_artifact(tmp_path: Path) -> None:
     api.assert_called_once_with("http://test-host:9000", timeout=5.0)
 
 
-@pytest.mark.parametrize("mode", ["full", "lite"])
-def test_download_connectome_forwards_selected_mode(
-    mode: str,
-    tmp_path: Path,
-) -> None:
-    """Connectome download forwards explicit full and lite persistence modes."""
+@pytest.mark.parametrize(
+    "answer",
+    [b"", GenomeAPIError("API error 500: no"), OSError("disk full")],
+)
+def test_a_failed_download_leaves_the_output_file(answer, tmp_path: Path) -> None:
     config_path = tmp_path / "config.toml"
-    output_path = tmp_path / f"{mode}.connectome"
+    output_path = tmp_path / "download.genome"
+    output_path.write_bytes(b"earlier")
     _write_test_config(config_path)
     client = Mock()
-    argv = [
-        "download",
-        "connectome",
-        "--config",
-        str(config_path),
-        "--output",
-        str(output_path),
-        "--timeout",
-        "5",
-        "--mode",
-        mode,
-    ]
+    if isinstance(answer, bytes):
+        client.download_artifact.return_value = answer
+    else:
+        client.download_artifact.side_effect = answer
+    argv = ["download", "genome", "--config", str(config_path), "--output", str(output_path), "--timeout", "5"]
 
-    with patch("feagi.connectome.ConnectomeAPI", return_value=client) as api:
-        result = main(argv)
+    with patch("feagi.genome.GenomeAPI", return_value=client):
+        assert main(argv) == 1
 
-    assert result == 0
-    client.download_to_file.assert_called_once_with(output_path, mode=mode)
-    api.assert_called_once_with("http://test-host:9000", timeout=5.0)
+    assert output_path.read_bytes() == b"earlier"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.toml", "download.genome"]
 
 
 def test_download_requires_matching_artifact_extension(tmp_path: Path) -> None:

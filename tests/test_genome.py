@@ -57,16 +57,16 @@ def test_genome_loader_rejects_json_extension(tmp_path):
 
 
 # -------------------------------------------------------------------------
-# validate_genome and auto_fix_genome tests (require feagi_rust_py_libs)
+# validate_genome and auto_fix_genome tests (require feagi_python_ffi)
 # -------------------------------------------------------------------------
 
 
 @pytest.mark.skipif(
-    importlib.util.find_spec("feagi_rust_py_libs") is None
+    importlib.util.find_spec("feagi_python_ffi") is None
     or not hasattr(
-        __import__("feagi_rust_py_libs", fromlist=["genome"]), "genome"
+        __import__("feagi_python_ffi", fromlist=["genome"]), "genome"
     ),
-    reason="feagi_rust_py_libs.genome not available",
+    reason="feagi_python_ffi.genome not available",
 )
 def test_validate_genome_valid():
     """validate_genome returns (True, []) for valid minimal genome."""
@@ -86,11 +86,11 @@ def test_validate_genome_valid():
 
 
 @pytest.mark.skipif(
-    importlib.util.find_spec("feagi_rust_py_libs") is None
+    importlib.util.find_spec("feagi_python_ffi") is None
     or not hasattr(
-        __import__("feagi_rust_py_libs", fromlist=["genome"]), "genome"
+        __import__("feagi_python_ffi", fromlist=["genome"]), "genome"
     ),
-    reason="feagi_rust_py_libs.genome not available",
+    reason="feagi_python_ffi.genome not available",
 )
 def test_auto_fix_genome_returns_tuple():
     """auto_fix_genome returns (dict, int)."""
@@ -106,11 +106,11 @@ def test_auto_fix_genome_returns_tuple():
 
 
 @pytest.mark.skipif(
-    importlib.util.find_spec("feagi_rust_py_libs") is None
+    importlib.util.find_spec("feagi_python_ffi") is None
     or not hasattr(
-        __import__("feagi_rust_py_libs", fromlist=["genome"]), "genome"
+        __import__("feagi_python_ffi", fromlist=["genome"]), "genome"
     ),
-    reason="feagi_rust_py_libs.genome not available",
+    reason="feagi_python_ffi.genome not available",
 )
 def test_validate_repair_workflow_produces_valid_genome():
     """Repairing an invalid genome produces a valid genome."""
@@ -223,6 +223,7 @@ def test_genome_api_add_custom_cortical_area(genome_api):
             cortical_name="my_area",
             cortical_dimensions=(10, 10, 10),
             coordinates_3d=(0, 0, 0),
+            brain_region_id="circuit_1",
         )
 
     assert result["cortical_id"] == "c_abc123"
@@ -231,6 +232,29 @@ def test_genome_api_add_custom_cortical_area(genome_api):
     assert payload["cortical_name"] == "my_area"
     assert payload["cortical_dimensions"] == [10, 10, 10]
     assert payload["coordinates_3d"] == [0, 0, 0]
+    assert payload["brain_region_id"] == "circuit_1"
+
+
+def test_genome_api_add_custom_cortical_area_requires_brain_region_id(genome_api):
+    """A call without brain_region_id is refused before any request is sent."""
+    with patch("feagi.genome.api.requests.request") as mock_req:
+        with pytest.raises(TypeError):
+            genome_api.add_custom_cortical_area(
+                cortical_name="my_area",
+                cortical_dimensions=(10, 10, 10),
+                coordinates_3d=(0, 0, 0),
+            )
+    mock_req.assert_not_called()
+
+
+def test_genome_api_download_refuses_binary_genome(genome_api):
+    """FEAGI's own genome format gets the shared message, not a JSON error."""
+    with patch("feagi.genome.api.requests.request") as mock_req:
+        mock_req.return_value.status_code = 200
+        mock_req.return_value.content = b"FEAGIGEN\x00\x01"
+
+        with pytest.raises(GenomeAPIError, match="own format"):
+            genome_api.download()
 
 
 def test_genome_api_update_cortical_area(genome_api):

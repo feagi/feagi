@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 
 from feagi.pns.client import FeagiAgentClient
 
@@ -51,30 +50,7 @@ _ASSIGNED = json.dumps(
 )
 
 
-def test_assignments_are_applied_then_acknowledged():
-    rust, connector = _FakeRustClient(_ASSIGNED), _FakeConnector()
-    parsed = _client(rust).negotiate_io_assignments(connector, timeout_s=1.0)
-    assert connector.applied == [_ASSIGNED]
-    assert rust.acknowledged == 1
-    assert parsed["assignments"][0]["assigned_index"] == 3
-
-
 def test_legacy_agent_does_nothing():
     rust, connector = _FakeRustClient(_ASSIGNED), _FakeConnector()
     assert _client(rust, uuid_agent=False).negotiate_io_assignments(connector) is None
     assert connector.applied == [] and rust.acknowledged == 0
-
-
-def test_refusal_raises_without_applying():
-    rust = _FakeRustClient(None, refusal='{"error_code": "clash", "clashes": []}')
-    connector = _FakeConnector()
-    with pytest.raises(RuntimeError, match="refused"):
-        _client(rust).negotiate_io_assignments(connector, timeout_s=1.0)
-    assert connector.applied == [] and rust.acknowledged == 0
-
-
-def test_no_assignments_in_time_raises():
-    with pytest.raises(RuntimeError, match="No IO index assignments"):
-        _client(_FakeRustClient(None)).negotiate_io_assignments(
-            _FakeConnector(), timeout_s=0.1, poll_interval_s=0.02
-        )

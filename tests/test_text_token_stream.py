@@ -22,9 +22,9 @@ def _find_gpt2_tokenizer_json() -> Path | None:
 
 def test_text_token_codec_roundtrip_misc_data() -> None:
     try:
-        import feagi_rust_py_libs as frpl
+        import feagi_python_ffi as frpl
     except ImportError:
-        pytest.skip("feagi_rust_py_libs not installed")
+        pytest.skip("feagi_python_ffi not installed")
 
     depth = 16
     token_id = 42
@@ -36,9 +36,9 @@ def test_text_token_codec_roundtrip_misc_data() -> None:
 
 def test_gpt2_tokenizer_encode_decode_smoke() -> None:
     try:
-        import feagi_rust_py_libs as frpl
+        import feagi_python_ffi as frpl
     except ImportError:
-        pytest.skip("feagi_rust_py_libs not installed")
+        pytest.skip("feagi_python_ffi not installed")
 
     tok_path = _find_gpt2_tokenizer_json()
     if tok_path is None:

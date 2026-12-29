@@ -18,7 +18,7 @@ Example:
 
     api = GenomeAPI("http://localhost:8000")
     api.upload(genome)
-    api.add_custom_cortical_area("my_area", (10, 10, 10), (0, 0, 0))
+    api.add_custom_cortical_area("my_area", (10, 10, 10), (0, 0, 0), brain_region_id="<circuit ID>")
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def validate_genome(genome: dict[str, Any]) -> tuple[bool, list[str]]:
         When valid is False, errors contains validation messages.
         Warnings are appended to errors for backward compatibility.
     """
-    from feagi_rust_py_libs.genome import validate_genome as _rust_validate
+    from feagi_python_ffi.genome import validate_genome as _rust_validate
 
     result = _rust_validate(json.dumps(genome))
     all_issues = list(result.errors) + list(result.warnings)
@@ -124,7 +124,7 @@ def auto_fix_genome(genome: dict[str, Any]) -> tuple[dict[str, Any], int]:
     Returns:
         Tuple of (fixed_genome: dict, num_fixes_applied: int).
     """
-    from feagi_rust_py_libs.genome import auto_fix_genome as _rust_auto_fix
+    from feagi_python_ffi.genome import auto_fix_genome as _rust_auto_fix
 
     fixed_json, num_fixes = _rust_auto_fix(json.dumps(genome))
     return json.loads(fixed_json), num_fixes
@@ -133,7 +133,7 @@ def auto_fix_genome(genome: dict[str, Any]) -> tuple[dict[str, Any], int]:
 # ----------------------------------------------------------------------
 # Schema-versioning aware API (ChainResult pipeline).
 #
-# These dataclasses mirror the PyO3 classes exposed by feagi-rust-py-libs
+# These dataclasses mirror the PyO3 classes exposed by feagi-python-ffi
 # but are plain Python so callers don't have to import the Rust module
 # in their type hints. Fields match 1:1; see
 # feagi-core/docs/GENOME_SCHEMA_VERSIONING.md for semantics.
@@ -209,7 +209,7 @@ def validate_and_repair_genome(
     Returns:
         Tuple of (repaired_genome: dict, report: ChainResult).
     """
-    from feagi_rust_py_libs.genome import (
+    from feagi_python_ffi.genome import (
         validate_and_repair_genome as _rust_validate_and_repair,
     )
 

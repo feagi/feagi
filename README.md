@@ -1,187 +1,177 @@
 # FEAGI Python SDK
 
-**Build AI agents that learn like biological brains**
-
 [![PyPI](https://img.shields.io/pypi/v/feagi)](https://pypi.org/project/feagi/) [![Python](https://img.shields.io/pypi/pyversions/feagi)](https://pypi.org/project/feagi/) [![Discord](https://img.shields.io/discord/1242546683791933480)](https://discord.BrainsForRobots.com) [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-![FEAGI Brain Visualizer: spatial brain view, neural architecture graph, and real-time activity](Documentation/assets/feagi_image.jpg)
+FEAGI is a brain-inspired spiking neural engine that combines training and inference in one runtime. A brain learns while it
+runs, on the connections where learning is turned on, so it doesn't need a separate training step.
 
----
+Most neural networks are trained first and then used. A FEAGI brain does both at once, while it controls a body.
 
-## What is FEAGI?
+This SDK installs FEAGI, starts it, and connects the brain to a body from Python. FEAGI runs the brain. Your program sends it
+sensor values and receives motor values. A body can be a robot, a machine, a smart home device or a simulation.
 
-**FEAGI (Framework for Evolutionary Artificial General Intelligence)** is a biologically inspired, modular neural execution engine designed for **embodied AI and robotics**. FEAGI enables perception, cognition, and control through **spiking neural circuits** across simulated and physical embodiments, with a strong emphasis on **real-time interaction, modularity, and cross-platform deployment**.
+![Brain Visualizer: a brain in 3D, its circuits, and its activity in real time](https://raw.githubusercontent.com/feagi/feagi/staging/Documentation/assets/feagi_image.jpg)
 
-FEAGI includes a [**3D brain visualizer**](https://github.com/feagi/brain-visualizer) for real-time neural activity and official open source SDKs for [Python](https://github.com/feagi/feagi-python-sdk) (this repository), [Rust](https://github.com/feagi/feagi-core/tree/staging/crates/feagi-agent), and [Java](https://github.com/feagi/feagi-java-sdk). Together they support a growing ecosystem of reusable neural components ("brains"), tools, and integrations for robotics and physical AI.
+A brain is made of areas of spiking neurons: simple cells that send short pulses to each other, much like nerve cells do.
+You decide which areas it has and how they are connected.
 
-[**Neurorobotics Studio**](http://brainsforrobots.com/nrs) is FEAGI's desktop application for working with brains, simulations, and embodiments in a unified environment.
+- **It learns from experience.** Where learning is on, connections grow stronger or weaker while the brain works.
+- **You can change it while it runs.** Add areas or connect them differently without restarting the brain.
+- **It fits many bodies.** There are ready-made inputs and outputs for cameras, distance sensors, servos, wheel motors and
+  more. Your program reads and drives the hardware.
 
-### The FEAGI Python SDK
+People use FEAGI to:
 
-The FEAGI Python SDK provides the tools you need to:
+- give a robot, machine or device a brain that adapts
+- do research on spiking neural networks and learning
+- try a brain in a simulation before it controls a real body
 
-- **Connect robots and devices** to FEAGI's neural network
-- **Build learning agents** for robots, simulators, and games
-- **Visualize neural activity** in real-time with Brain Visualizer
-- **Control and manage FEAGI** from Python code
-- **Interface with diverse embodiments** through standardized communication protocols
-
----
+**Status: early.** The SDK can still change between versions.
 
 ## Quick Start
 
+You need Python 3.10 or newer, on Linux, macOS or Windows. Windows isn't fully tested yet.
+
+Install it in a virtual environment, because many systems refuse a plain `pip install`:
+
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate      # On Windows: .venv\Scripts\activate
 pip install feagi
+```
+
+Start FEAGI and open Brain Visualizer, where you see and edit the brain in 3D:
+
+```bash
 feagi start
 feagi bv start
 ```
 
-That installs the **`feagi`** package (engine, Brain Visualizer, and SDK), starts FEAGI with default configuration, and opens the Brain Visualizer. The same flow works on Linux, macOS, and Windows.
+FEAGI starts with a small starter brain. Stop it with `feagi stop`.
 
----
+For servers, or computers without a screen, use `pip install feagi-core` instead. It has no Brain Visualizer. Your code stays
+the same.
 
-## Installation
+## Your first program
 
-Quick Start uses **`feagi`**. If you need a smaller install without Brain Visualizer, use **`feagi-core`** instead. Imports are the same for both (`from feagi import ...`).
-
-| Command | What you get |
-| --- | --- |
-| **`pip install feagi`** | Full install: neuronal engine, [**Brain Visualizer**](https://github.com/feagi/brain-visualizer) (adds ~196MB of platform binaries), Rust-backed Python bindings, and the agent SDK. **Recommended for most users.** |
-| **`pip install feagi-core`** | Engine, bindings, and agent SDK **only**—no Brain Visualizer. **Recommended for production, CI, or headless setups.** |
-
----
-
-## Key Concepts
-
-* **Neuromorphic by Design** – FEAGI is built as a neuromorphic framework inspired by biological neural computation. While it currently runs on conventional CPUs and GPUs, **native support for neuromorphic hardware is a near-term roadmap item**, enabling direct execution on event-driven, spike-based accelerators as they mature.
-
-* **Embodied Intelligence First** – FEAGI is designed to control bodies (robots, agents, simulations), not just process static data.
-
-* **Spiking Neural Networks (SNNs)** – Uses event-driven neuron firing rather than frame-based inference.
-
-* **Modular Neural Architecture** – Neural circuits can be composed like building blocks (Lego-like micro-circuits).
-
-* **Real-Time Closed Loop** – Continuous perception → cognition → action loop.
-
-* **Cross-Simulator & Hardware Support** – One brain, many bodies.
-
----
-
-## Documentation
-
-- [Documentation](https://github.com/feagi/feagi/tree/main/docs)
-- [Examples](./examples/)
-
----
-
-### Configuration Management
-
-Initialize FEAGI environment with default configuration:
-
-```bash
-feagi init
-```
-
-This creates:
-- Configuration: `~/.feagi/config/feagi_configuration.toml`
-- Genomes directory: `~/Documents/FEAGI/Genomes/` (macOS/Windows) or `~/FEAGI/genomes/` (Linux)
-- Connectomes directory: `~/Documents/FEAGI/Connectomes/` or `~/FEAGI/connectomes/`
-- Logs and cache directories
-
-**For complete configuration options and customization, see [DEPLOY.md](./DEPLOY.md).**
-
-### Start FEAGI Engine from Python
+With FEAGI running, ask the brain which areas it has:
 
 ```python
-from feagi.engine import FeagiEngine
+from feagi.genome import GenomeAPI
 
-engine = FeagiEngine()
-engine.load_config()  # Uses default config
-engine.load_genome("my_brain.genome")  # Loads from genomes directory
-engine.start()
+brain = GenomeAPI("http://127.0.0.1:8000")
+print(sorted(brain.list_cortical_area_names()))
 ```
 
-To restore a trained connectome instead:
+The starter brain has two built-in areas, which every brain has:
+
+```text
+['Brain_Death', 'Power']
+```
+
+## Connect a sensor
+
+With FEAGI running, this program sends the value of a distance sensor to the brain. Add all sensors and motors before you
+connect. Press Ctrl+C to stop it.
 
 ```python
-engine = FeagiEngine()
-engine.load_config()
-engine.load_connectome("trained_brain.connectome")
-engine.start()
+import time
+
+from feagi.pns import brain_input
+from feagi.pns.inputs import Infrared
+
+sensor = Infrared.register(min_distance=0.0, max_distance=400.0)
+brain_input.configure(feagi_host="127.0.0.1", feagi_port=7446, agent_name="my_body")
+brain_input.connect()
+
+while True:
+    sensor.set_distance(120.0)  # Put your sensor's value here, in cm
+    brain_input.send()
+    time.sleep(0.1)
 ```
 
-Genome and connectome startup artifacts are mutually exclusive. The equivalent
-command-line forms are:
+Keep it running, open a second terminal and run your first program again. The list now has a new area, `Infrared Sensor-0-0`.
+In Brain Visualizer you can see it firing.
+
+Give each program its own `agent_name` and keep it, so that it finds its areas again.
+
+## Connect motors
+
+**Before you connect real motors:** give each motor its own timeout, so that it stops when your program hangs or ends. Limit
+its speed and force, and keep an emergency stop that works without your program. Do the same for anything else the brain
+drives, such as a pump or a heater.
+
+Then start from the [servo example](https://github.com/feagi/feagi/blob/staging/examples/servo_motor/example_servo_motor.py):
+
+- **Allow motion.** Motors don't move until your program asks a person and calls `brain_output.allow_motion()`, at the start
+  and after each new connection to FEAGI. After that, the brain can move the body at any time, also when it comes back after a
+  lost connection. To ask a person after that too, turn on `brain_output.stop_without_brain()`.
+- **Say where each servo is.** Your program tells the SDK the servo's real position first. With a wrong position the servo
+  jumps.
+- **Read often.** Call `brain_output.receive()` and read the motor values at least 20 times a second.
+- **Stop the hardware yourself.** When FEAGI is lost, your program has to bring the body to a safe state: stop a wheel, for
+  example. Cutting the power can drop an arm or a load.
+
+A new motor area stays silent until you connect a brain area to it, for example in Brain Visualizer.
+
+More programs are in [examples](https://github.com/feagi/feagi/tree/staging/examples): a simple robot, videos and pictures,
+and depth cameras.
+
+## Save and load a brain
+
+You save a brain as a genome file. It keeps the brain's design and your edits. **It doesn't keep what the brain has learned.
+FEAGI can't save that yet, so it's lost when FEAGI stops.**
 
 ```bash
-feagi start --config ~/.feagi/config/feagi_configuration.toml --genome my_brain.genome
-feagi start --config ~/.feagi/config/feagi_configuration.toml --connectome trained_brain.connectome
+feagi download genome --output my_brain.genome --timeout 30
+feagi stop
+feagi start --genome ./my_brain.genome
 ```
 
-Download the active brain using the API connection from the selected config.
-The timeout is explicit so large artifacts do not depend on an implicit
-network limit:
+Keep the `./`. A file name alone is looked up in FEAGI's genomes folder.
 
-```bash
-feagi download genome --output current.genome --timeout <SECONDS>
-feagi download connectome --mode full --output current.connectome --timeout <SECONDS>
-feagi download connectome --mode lite --output current-lite.connectome --timeout <SECONDS>
-```
+## Before you open FEAGI to other computers
 
-Genome artifacts contain JSON but must use `.genome`. The SDK rejects `.json`
-genome filenames; connectome artifacts continue to use `.connectome`.
+FEAGI accepts connections from your own computer only. Nobody has to sign in, nothing is encrypted, and anyone who can
+connect can change the brain and make a connected body move. Open it to others only on a network you trust. The settings are
+in [DEPLOY.md](https://github.com/feagi/feagi/blob/staging/DEPLOY.md).
 
-### SDK Architecture
+## Coming from version 2?
 
-```
-feagi/
-├── agent/           # Agent framework (BaseAgent)
-├── pns/             # Peripheral Nervous System (communication)
-├── engine/          # Engine control
-├── config/          # Configuration management
-├── paths/           # Cross-platform path utilities
-├── cli/             # Command-line tools
-├── genome/          # Genome artifact I/O, validation, and live operations
-├── connectome/      # Connectome artifact I/O, migration, and live operations
-└── packaging/       # Marketplace packages (coming soon)
-```
+Version 3 comes with a completely rebuilt FEAGI, so you may need to change your programs. The
+[release notes](https://github.com/feagi/feagi/releases) say how. The ready-made controllers and the Java SDK don't work with
+version 3 yet.
 
+## Other ways to use FEAGI
 
-## Examples
+- **[Neurorobotics Studio](https://brainsforrobots.com)** is a desktop app for macOS and Windows. Design brains, connect them
+  to simulations and real bodies, and watch them work, without writing code.
+- **[FEAGI for Rust](https://github.com/feagi/feagi-core)** is the Rust library FEAGI is built on. This GitHub project isn't the
+  Python package `feagi-core`.
 
-See [`examples/`](./examples/) for complete agent implementations:
-- Basic sensory agent
-- Robot agent (SDK-based)
-- Simulator agent (Webots)
-- Vision processing
+## Learn more
 
----
+**Learn**
+- [Usage guide](https://github.com/feagi/feagi/blob/staging/Documentation/guide-usage.md): run FEAGI and talk to it from Python
+- [Architecture overview](https://github.com/feagi/feagi/blob/staging/Documentation/arch-overview.md): the parts and how they fit together
 
+**Tools**
+- [Brain Visualizer](https://github.com/feagi/brain-visualizer): see and edit a running brain in 3D
+- [feagi-mcp](https://github.com/feagi/feagi-mcp): lets AI assistants work with a running brain
 
-## Community & Support
+**Community**
+- [Discord](https://discord.BrainsForRobots.com)
+- [Questions and problems](https://github.com/feagi/feagi/issues)
+- [Website](https://feagi.org)
 
-- **Discord**: [Join our community](https://discord.BrainsForRobots.com)
-- **Issues**: [Report bugs](https://github.com/feagi/feagi-python-sdk/issues)
-- **Neurorobotics Studio**: [Design and deployment desktop application](https://brainsforrobots.com/nrs)
-- **Homepage**: [feagi.org](https://feagi.org)
+## The research behind FEAGI
 
----
-
-## Requirements
-
-- Python 3.10 or higher
-- Works on Linux, macOS, and Windows
-
----
+M. Nadji-Tehrani and A. Eslami, "[A Brain-Inspired Framework for Evolutionary Artificial General
+Intelligence](https://doi.org/10.1109/TNNLS.2020.2965567)," *IEEE Transactions on Neural Networks and Learning
+Systems*, vol. 31, no. 12, pp. 5257-5271, 2020. If you use FEAGI in your research, please cite this paper.
 
 ## License
 
-Apache 2.0 - See [LICENSE](LICENSE) for details.
+Copyright 2016-2026 Neuraville Inc.
 
-**Copyright 2016-2025 Neuraville Inc. All Rights Reserved.**
-
----
-
-## About Neuraville
-
-FEAGI is developed by **Neuraville**, a company focused on democratizing robotics and enabling the next generation of embodied AI through modular, biologically inspired intelligence systems.
+Licensed under the [Apache License, Version 2.0](https://github.com/feagi/feagi/blob/staging/LICENSE).

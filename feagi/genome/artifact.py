@@ -51,8 +51,21 @@ class JsonGenomeArtifactCodec:
 JSON_GENOME_ARTIFACT_CODEC = JsonGenomeArtifactCodec()
 
 
+UNREADABLE_GENOME_MESSAGE = (
+    "This genome is in FEAGI's own format, which the Python SDK can't read yet. "
+    "You can still start FEAGI with it. Give the path to your file: feagi start --genome ./my_brain.genome"
+)
+
+
+def is_binary_genome(artifact: bytes) -> bool:
+    """Return whether bytes are in FEAGI's own format, which has no reader here."""
+    return artifact.startswith(b"FEAGIGEN")
+
+
 def decode_genome_artifact(artifact: bytes) -> dict[str, Any]:
     """Decode bytes using the current explicitly selected artifact codec."""
+    if is_binary_genome(artifact):
+        raise ValueError(UNREADABLE_GENOME_MESSAGE)
     return JSON_GENOME_ARTIFACT_CODEC.decode(artifact)
 
 

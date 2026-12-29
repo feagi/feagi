@@ -64,3 +64,8 @@ def test_file_helpers_reject_json_extension(tmp_path) -> None:
 
     with pytest.raises(ValueError, match=r"\.genome extension"):
         write_genome_artifact(legacy_path, {})
+
+
+def test_a_genome_in_feagis_own_format_is_named_as_such() -> None:
+    with pytest.raises(ValueError, match="can't read yet"):
+        decode_genome_artifact(b"FEAGIGEN\x0c\x00\xe1")
